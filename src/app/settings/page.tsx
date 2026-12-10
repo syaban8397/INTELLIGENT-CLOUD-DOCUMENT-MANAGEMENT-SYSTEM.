@@ -4,13 +4,14 @@ import { SettingsClient } from './SettingsClient';
 import { redirect } from 'next/navigation';
 import { MainLayout } from '@/components/layout/MainLayout';
 
+export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: 'Pengaturan - DocManager',
   description: 'Kelola preferensi aplikasi',
 };
 
 async function getProfile() {
-  const supabase = createServerClient();
+  const supabase = await createServerClient();
   
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return null;
@@ -37,3 +38,9 @@ export default async function SettingsPage() {
     </MainLayout>
   );
 }
+
+
+
+
+
+

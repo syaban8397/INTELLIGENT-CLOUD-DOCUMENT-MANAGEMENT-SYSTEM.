@@ -3,7 +3,9 @@
 import { useState, useEffect } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { SharedDocument, Document } from '@/types';
-import { formatRelativeTime, formatFileSize, getFileIcon } from '@/lib/utils';
+import { Unlink, CheckCircle2, AlertCircle } from 'lucide-react';
+import { formatRelativeTime, formatFileSize, cn } from '@/lib/utils';
+import { FileIcon } from '@/components/ui/FileIcon';
 
 interface SharedPageProps {
   initialData?: {
@@ -17,6 +19,7 @@ export function SharedClient({ initialData }: SharedPageProps) {
   const [sharedSent, setSharedSent] = useState<SharedDocument[]>(initialData?.sharedSent || []);
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<'received' | 'sent'>('received');
+  const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const supabase = createClient();
 
@@ -80,9 +83,10 @@ export function SharedClient({ initialData }: SharedPageProps) {
         .eq('id', share.id);
 
       if (error) throw error;
+      setNotice({ type: 'success', text: 'Akses berbagi berhasil dicabut' });
       fetchShared();
     } catch (err) {
-      alert('Gagal mencabut akses');
+      setNotice({ type: 'error', text: 'Gagal mencabut akses' });
     }
   };
 
@@ -100,15 +104,13 @@ export function SharedClient({ initialData }: SharedPageProps) {
         {shares.map(share => (
           <div key={share.id} className="p-4 hover:bg-gray-50 flex items-center gap-4">
             {share.document && (
-              <div className="w-12 h-12 rounded-lg bg-gray-100 flex items-center justify-center text-lg">
-                {getFileIcon(share.document.mime_type)}
-              </div>
+              <FileIcon mimeType={share.document.mime_type} size="lg" />
             )}
             <div className="flex-1 min-w-0">
               {share.document && (
                 <p className="font-medium text-gray-900 truncate">{share.document.title}</p>
               )}
-              <p className="text-sm text-gray-500">
+              <p className="text-sm text-gray-500" suppressHydrationWarning>
                 {share.document ? `${formatFileSize(share.document.file_size)} • ` : ''}
                 Dibagikan oleh <span className="font-medium">{share.shared_by_profile?.full_name || 'User'}</span>
                 {type === 'sent' && ` kepada ${share.shared_with_profile?.full_name || 'User'}`}
@@ -119,7 +121,7 @@ export function SharedClient({ initialData }: SharedPageProps) {
                 {share.permission === 'download' && <span className="badge bg-green-100 text-green-700">Unduh</span>}
                 {share.permission === 'edit' && <span className="badge bg-purple-100 text-purple-700">Edit</span>}
                 {share.expires_at && (
-                  <span className="badge bg-yellow-100 text-yellow-700">
+                  <span className="badge bg-yellow-100 text-yellow-700" suppressHydrationWarning>
                     Berlaku sampai {new Date(share.expires_at).toLocaleDateString('id-ID')}
                   </span>
                 )}
@@ -131,7 +133,7 @@ export function SharedClient({ initialData }: SharedPageProps) {
                 className="btn-ghost btn-sm p-2 text-red-600 hover:bg-red-50"
                 title="Cabut akses"
               >
-                🔗✕
+                <Unlink className="h-4 w-4" />
               </button>
             )}
           </div>
@@ -142,6 +144,20 @@ export function SharedClient({ initialData }: SharedPageProps) {
 
   return (
     <div className="space-y-6">
+      {notice && (
+        <div
+          role={notice.type === 'error' ? 'alert' : 'status'}
+          className={cn(
+            'animate-fade-in flex items-center gap-2 rounded-lg border px-4 py-3 text-sm',
+            notice.type === 'success'
+              ? 'border-green-200 bg-green-50 text-green-700'
+              : 'border-red-200 bg-red-50 text-red-700'
+          )}
+        >
+          {notice.type === 'success' ? <CheckCircle2 className="h-4 w-4 flex-shrink-0" /> : <AlertCircle className="h-4 w-4 flex-shrink-0" />}
+          {notice.text}
+        </div>
+      )}
       <div>
         <h1 className="text-2xl font-bold text-gray-900">Dokumen Dibagikan</h1>
         <p className="text-gray-600 mt-1">Kelola dokumen yang dibagikan kepada Anda dan yang Anda bagikan</p>

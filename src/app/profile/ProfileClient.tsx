@@ -6,11 +6,13 @@ import { useAuth } from '@/context/AuthContext';
 import { cn } from '@/lib/utils';
 
 export function ProfileClient() {
-  const { profile, updateProfile, refreshProfile } = useAuth();
+  const { user, profile, updateProfile, refreshProfile } = useAuth();
   const [formData, setFormData] = useState({ full_name: '' });
   const [passwordData, setPasswordData] = useState({ current: '', new: '', confirm: '' });
   const [loading, setLoading] = useState(false);
   const [passwordLoading, setPasswordLoading] = useState(false);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [avatarUploading, setAvatarUploading] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [activeTab, setActiveTab] = useState<'profile' | 'password'>('profile');
 
@@ -19,6 +21,60 @@ export function ProfileClient() {
       setFormData({ full_name: profile.full_name || '' });
     }
   }, [profile]);
+
+  useEffect(() => {
+    if (!profile?.avatar_url) {
+      setAvatarUrl(null);
+      return;
+    }
+    if (profile.avatar_url.startsWith('http')) {
+      setAvatarUrl(profile.avatar_url);
+      return;
+    }
+    const supabase = createClient();
+    supabase.storage
+      .from('documents')
+      .createSignedUrl(profile.avatar_url, 3600)
+      .then(({ data }) => setAvatarUrl(data?.signedUrl ?? null));
+  }, [profile?.avatar_url]);
+
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !profile) return;
+    setMessage(null);
+
+    if (!file.type.startsWith('image/')) {
+      setMessage({ type: 'error', text: 'Berkas harus berupa gambar' });
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setMessage({ type: 'error', text: 'Ukuran gambar maksimal 5MB' });
+      return;
+    }
+
+    setAvatarUploading(true);
+    const supabase = createClient();
+    const path = `${profile.id}/avatar/${Date.now()}_${file.name}`;
+    const { error: uploadError } = await supabase.storage
+      .from('documents')
+      .upload(path, file, { upsert: true });
+    if (uploadError) {
+      setMessage({ type: 'error', text: `Gagal mengunggah foto: ${uploadError.message}` });
+      setAvatarUploading(false);
+      return;
+    }
+
+    const { error } = await updateProfile({ avatar_url: path });
+    setAvatarUploading(false);
+    if (error) {
+      setMessage({ type: 'error', text: error.message });
+    } else {
+      const { data } = await supabase.storage.from('documents').createSignedUrl(path, 3600);
+      setAvatarUrl(data?.signedUrl ?? null);
+      setMessage({ type: 'success', text: 'Foto profil berhasil diperbarui' });
+    }
+    e.target.value = '';
+  };
 
   const handleProfileUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -54,6 +110,18 @@ export function ProfileClient() {
     }
 
     const supabase = createClient();
+
+    if (user?.email) {
+      const { error: verifyError } = await supabase.auth.signInWithPassword({
+        email: user.email,
+        password: passwordData.current,
+      });
+      if (verifyError) {
+        setMessage({ type: 'error', text: 'Kata sandi saat ini salah' });
+        setPasswordLoading(false);
+        return;
+      }
+    }
     const { error } = await supabase.auth.updateUser({
       password: passwordData.new,
     });
@@ -117,18 +185,27 @@ export function ProfileClient() {
       {activeTab === 'profile' && (
         <form onSubmit={handleProfileUpdate} className="card p-6 space-y-4">
           <div className="flex items-center gap-4">
-            <div className="w-20 h-20 rounded-full bg-primary-100 flex items-center justify-center text-primary-700 font-bold text-2xl">
-              {profile?.full_name?.charAt(0).toUpperCase() || 'U'}
-            </div>
+            {avatarUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={avatarUrl} alt="Foto profil" className="h-20 w-20 rounded-full object-cover ring-2 ring-brass-200" />
+            ) : (
+              <div className="w-20 h-20 rounded-full bg-primary-100 flex items-center justify-center text-primary-700 font-bold text-2xl">
+                {profile?.full_name?.charAt(0).toUpperCase() || 'U'}
+              </div>
+            )}
             <div>
               <p className="text-lg font-medium text-gray-900">{profile?.full_name || 'User'}</p>
               <p className="text-sm text-gray-500 capitalize">{profile?.role || 'user'}</p>
+              <label htmlFor="avatarInput" className="btn-secondary btn-sm mt-2 inline-flex cursor-pointer">
+                {avatarUploading ? 'Mengunggah...' : 'Ubah Foto'}
+              </label>
+              <input suppressHydrationWarning id="avatarInput" type="file" accept="image/*" onChange={handleAvatarUpload} className="sr-only" disabled={avatarUploading} />
             </div>
           </div>
 
           <div>
             <label htmlFor="fullName" className="label">Nama Lengkap</label>
-            <input
+            <input suppressHydrationWarning
               id="fullName"
               type="text"
               value={formData.full_name}
@@ -141,9 +218,9 @@ export function ProfileClient() {
 
           <div>
             <label className="label">Email</label>
-            <input
+            <input suppressHydrationWarning
               type="email"
-              value={profile?.user_id || ''}
+              value={user?.email || ''}
               className="input bg-gray-50"
               readOnly
             />
@@ -163,7 +240,7 @@ export function ProfileClient() {
         <form onSubmit={handlePasswordUpdate} className="card p-6 space-y-4">
           <div>
             <label htmlFor="currentPassword" className="label">Kata Sandi Saat Ini</label>
-            <input
+            <input suppressHydrationWarning
               id="currentPassword"
               type="password"
               value={passwordData.current}
@@ -176,7 +253,7 @@ export function ProfileClient() {
 
           <div>
             <label htmlFor="newPassword" className="label">Kata Sandi Baru</label>
-            <input
+            <input suppressHydrationWarning
               id="newPassword"
               type="password"
               value={passwordData.new}
@@ -190,7 +267,7 @@ export function ProfileClient() {
 
           <div>
             <label htmlFor="confirmPassword" className="label">Konfirmasi Kata Sandi Baru</label>
-            <input
+            <input suppressHydrationWarning
               id="confirmPassword"
               type="password"
               value={passwordData.confirm}

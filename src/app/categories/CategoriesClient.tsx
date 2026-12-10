@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { Category } from '@/types';
+import { Pencil, Trash2, Plus, X, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface CategoriesPageProps {
@@ -75,7 +76,7 @@ export function CategoriesClient({ initialData }: CategoriesPageProps) {
   };
 
   const handleDelete = async (category: Category) => {
-    if (category.document_count && category.document_count > 0) {
+    if ((category.documents?.[0]?.count ?? 0) > 0) {
       setError('Tidak dapat menghapus kategori yang masih memiliki dokumen');
       return;
     }
@@ -108,7 +109,7 @@ export function CategoriesClient({ initialData }: CategoriesPageProps) {
           <p className="text-gray-600 mt-1">Kelola kategori dokumen (hanya Administrator)</p>
         </div>
         <button onClick={openCreateModal} className="btn-primary">
-          + Tambah Kategori
+          <Plus className="h-4 w-4" /> Tambah Kategori
         </button>
       </div>
 
@@ -144,7 +145,7 @@ export function CategoriesClient({ initialData }: CategoriesPageProps) {
                     </td>
                     <td className="px-4 py-4 font-medium text-gray-900">{category.name}</td>
                     <td className="px-4 py-4 text-gray-500">{category.description || '—'}</td>
-                    <td className="px-4 py-4 text-gray-500">{category.documents?.[0]?.count || 0}</td>
+                    <td className="px-4 py-4 text-gray-500">{(category.documents?.[0]?.count ?? 0)}</td>
                     <td className="px-4 py-4 text-right">
                       <div className="flex items-center justify-end gap-2">
                         <button
@@ -152,15 +153,15 @@ export function CategoriesClient({ initialData }: CategoriesPageProps) {
                           className="btn-ghost btn-sm p-2"
                           title="Edit"
                         >
-                          ✏️
+                          <Pencil className="h-4 w-4" />
                         </button>
                         <button
                           onClick={() => handleDelete(category)}
                           className="btn-ghost btn-sm p-2 text-red-600 hover:bg-red-50"
                           title="Hapus"
-                          disabled={category.documents?.[0]?.count > 0}
+                          disabled={(category.documents?.[0]?.count ?? 0) > 0}
                         >
-                          🗑️
+                          <Trash2 className="h-4 w-4" />
                         </button>
                       </div>
                     </td>
@@ -182,9 +183,10 @@ export function CategoriesClient({ initialData }: CategoriesPageProps) {
               </h2>
               <button
                 onClick={() => { setShowModal(false); setEditingCategory(null); setFormData({ name: '', description: '', color: '#3B82F6' }); }}
-                className="text-gray-400 hover:text-gray-600 text-2xl leading-none"
+                className="icon-btn"
+                aria-label="Tutup"
               >
-                ×
+                <X className="h-5 w-5" />
               </button>
             </div>
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
@@ -195,7 +197,7 @@ export function CategoriesClient({ initialData }: CategoriesPageProps) {
               )}
               <div>
                 <label htmlFor="catName" className="label">Nama Kategori</label>
-                <input
+                <input suppressHydrationWarning
                   id="catName"
                   type="text"
                   value={formData.name}
@@ -208,7 +210,7 @@ export function CategoriesClient({ initialData }: CategoriesPageProps) {
               </div>
               <div>
                 <label htmlFor="catDesc" className="label">Deskripsi</label>
-                <textarea
+                <textarea suppressHydrationWarning
                   id="catDesc"
                   value={formData.description}
                   onChange={(e) => setFormData(prev => ({ ...prev, description: e.target.value }))}
@@ -226,11 +228,15 @@ export function CategoriesClient({ initialData }: CategoriesPageProps) {
                       type="button"
                       onClick={() => setFormData(prev => ({ ...prev, color }))}
                       className={cn(
-                        'w-8 h-8 rounded-full border-2 transition-transform',
+                        'flex h-8 w-8 items-center justify-center rounded-full border-2 text-white transition-transform',
                         formData.color === color ? 'scale-110 border-gray-900' : 'border-transparent hover:border-gray-300'
                       )}
                       style={{ backgroundColor: color }}
-                    />
+                      aria-label={`Pilih warna ${color}`}
+                      aria-pressed={formData.color === color}
+                    >
+                      {formData.color === color && <Check className="h-4 w-4" />}
+                    </button>
                   ))}
                 </div>
               </div>

@@ -6,7 +6,9 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   LineChart, Line, AreaChart, Area
 } from 'recharts';
-import { formatFileSize, formatRelativeTime, getFileIcon, cn } from '@/lib/utils';
+import { FileText, Tags, Folder, HardDrive, Users, Plus, type LucideIcon } from 'lucide-react';
+import { formatFileSize, formatRelativeTime, cn } from '@/lib/utils';
+import { FileIcon } from '@/components/ui/FileIcon';
 import { DashboardStats } from '@/types';
 
 interface DashboardClientProps {
@@ -34,23 +36,14 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
       color: c.color || COLORS[i % COLORS.length],
     }));
 
-  const activityChartData = activityTimeline.length > 0
-    ? activityTimeline.map((d: any) => ({ date: d.date, count: d.count }))
-    : Array.from({ length: 7 }, (_, i) => {
-        const date = new Date();
-        date.setDate(date.getDate() - (6 - i));
-        return {
-          date: date.toISOString().split('T')[0],
-          count: Math.floor(Math.random() * 5),
-        };
-      });
+  const activityChartData = activityTimeline.map((d: any) => ({ date: d.date, count: d.count }));
 
-  const statCards = [
-    { label: 'Total Dokumen', value: stats.totalDocuments.toLocaleString(), icon: '📄', color: 'bg-blue-100 text-blue-600' },
-    { label: 'Total Kategori', value: stats.totalCategories.toLocaleString(), icon: '🏷️', color: 'bg-green-100 text-green-600' },
-    { label: 'Total Folder', value: stats.totalFolders.toLocaleString(), icon: '🗂️', color: 'bg-yellow-100 text-yellow-600' },
-    { label: 'Storage Digunakan', value: formatFileSize(stats.totalStorage), icon: '💾', color: 'bg-purple-100 text-purple-600' },
-    ...(isAdmin ? [{ label: 'Total User', value: stats.totalUsers.toLocaleString(), icon: '👥', color: 'bg-red-100 text-red-600' }] : []),
+  const statCards: { label: string; value: string; icon: LucideIcon; color: string }[] = [
+    { label: 'Total Dokumen', value: stats.total_documents.toLocaleString(), icon: FileText, color: 'bg-gradient-to-br from-blue-500 to-blue-700 text-white shadow-sm' },
+    { label: 'Total Kategori', value: stats.total_categories.toLocaleString(), icon: Tags, color: 'bg-gradient-to-br from-emerald-500 to-emerald-700 text-white shadow-sm' },
+    { label: 'Total Folder', value: stats.total_folders.toLocaleString(), icon: Folder, color: 'bg-gradient-to-br from-amber-500 to-amber-700 text-white shadow-sm' },
+    { label: 'Storage Digunakan', value: formatFileSize(stats.total_storage), icon: HardDrive, color: 'bg-gradient-to-br from-violet-500 to-violet-700 text-white shadow-sm' },
+    ...(isAdmin ? [{ label: 'Total User', value: stats.total_users.toLocaleString(), icon: Users, color: 'bg-gradient-to-br from-rose-500 to-rose-700 text-white shadow-sm' }] : []),
   ];
 
   return (
@@ -63,7 +56,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
         </div>
         <div className="flex gap-3">
           <Link href="/documents" className="btn-primary">
-            <span>+</span> Unggah Dokumen
+            <Plus className="h-4 w-4" /> Unggah Dokumen
           </Link>
         </div>
       </div>
@@ -71,14 +64,14 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
       {/* Stats Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
         {statCards.map((stat, i) => (
-          <div key={i} className="card p-6">
+          <div key={i} className="card-3d p-6">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm font-medium text-gray-500">{stat.label}</p>
-                <p className="text-2xl font-bold text-gray-900 mt-1">{stat.value}</p>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-stone-400">{stat.label}</p>
+                <p className="mt-1.5 font-display text-[28px] font-semibold leading-none text-gray-900">{stat.value}</p>
               </div>
-              <div className={cn('p-3 rounded-xl', stat.color)}>
-                <span className="text-2xl">{stat.icon}</span>
+              <div className={cn('rounded-xl p-3 [transform:translateZ(28px)]', stat.color)}>
+                <stat.icon className="h-6 w-6" strokeWidth={1.75} />
               </div>
             </div>
           </div>
@@ -98,7 +91,8 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
                   <XAxis type="number" tick={{ fill: '#64748b', fontSize: 12 }} />
                   <YAxis dataKey="name" type="category" tick={{ fill: '#64748b', fontSize: 12 }} width={100} />
                   <Tooltip
-                    formatter={(value: number) => [value.toString(), 'Dokumen']}
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                    formatter={(value: any) => [String(value ?? 0), 'Dokumen']}
                     contentStyle={{ backgroundColor: 'white', border: '1px solid #e2e8f0', borderRadius: '8px' }}
                   />
                   <Bar dataKey="count" radius={[0, 4, 4, 0]}>
@@ -119,6 +113,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
         {/* Activity Timeline */}
         <div className="card p-6">
           <h2 className="text-lg font-semibold text-gray-900 mb-4">Aktivitas 7 Hari Terakhir</h2>
+          {activityChartData.length > 0 ? (
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={activityChartData}>
@@ -132,7 +127,8 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
                 <XAxis dataKey="date" tick={{ fill: '#64748b', fontSize: 12 }} tickFormatter={(v) => new Date(v).toLocaleDateString('id-ID', { weekday: 'short' })} />
                 <YAxis tick={{ fill: '#64748b', fontSize: 12 }} />
                 <Tooltip
-                  formatter={(value: number) => [value.toString(), 'Aktivitas']}
+                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                  formatter={(value: any) => [String(value ?? 0), 'Aktivitas']}
                   contentStyle={{ backgroundColor: 'white', border: '1px solid #e2e8f0', borderRadius: '8px' }}
                 />
                 <Area
@@ -146,6 +142,11 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
               </AreaChart>
             </ResponsiveContainer>
           </div>
+          ) : (
+            <div className="h-64 flex items-center justify-center text-gray-500">
+              Belum ada aktivitas dalam 7 hari terakhir
+            </div>
+          )}
         </div>
       </div>
 
@@ -165,14 +166,12 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
                   href={`/documents/${doc.id}`}
                   className="block p-4 hover:bg-gray-50 transition-colors flex items-center gap-4"
                 >
-                  <div className="w-12 h-12 rounded-lg bg-gray-100 flex items-center justify-center text-2xl">
-                    {getFileIcon(doc.mime_type)}
-                  </div>
+                  <FileIcon mimeType={doc.mime_type} size="lg" />
                   <div className="flex-1 min-w-0">
                     <p className="font-medium text-gray-900 truncate">{doc.title}</p>
                     <p className="text-sm text-gray-500">{doc.file_name} • {formatFileSize(doc.file_size)}</p>
                   </div>
-                  <span className="text-xs text-gray-400">{formatRelativeTime(doc.created_at)}</span>
+                  <span className="text-xs text-gray-400" suppressHydrationWarning>{formatRelativeTime(doc.created_at)}</span>
                 </Link>
               ))
             ) : (
@@ -202,7 +201,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
                         <span className="font-medium">{log.profiles?.full_name || 'User'}</span>{' '}
                         {getActionText(log.action)}
                       </p>
-                      <p className="text-xs text-gray-500 mt-0.5">{formatRelativeTime(log.created_at)}</p>
+                      <p className="text-xs text-gray-500 mt-0.5" suppressHydrationWarning>{formatRelativeTime(log.created_at)}</p>
                     </div>
                   </div>
                 </div>

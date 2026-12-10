@@ -4,13 +4,14 @@ import { UsersClient } from './UsersClient';
 import { redirect } from 'next/navigation';
 import { MainLayout } from '@/components/layout/MainLayout';
 
+export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: 'Manajemen Pengguna - DocManager',
   description: 'Kelola pengguna dan hak akses',
 };
 
 async function getInitialData() {
-  const supabase = createServerClient();
+  const supabase = await createServerClient();
   
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return null;
@@ -55,3 +56,9 @@ export default async function UsersPage() {
     </MainLayout>
   );
 }
+
+
+
+
+
+

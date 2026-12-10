@@ -4,13 +4,14 @@ import { StorageClient } from './StorageClient';
 import { redirect } from 'next/navigation';
 import { MainLayout } from '@/components/layout/MainLayout';
 
+export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: 'Monitoring Storage - DocManager',
   description: 'Statistik penggunaan penyimpanan',
 };
 
 async function getInitialData() {
-  const supabase = createServerClient();
+  const supabase = await createServerClient();
   
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return null;
@@ -27,7 +28,7 @@ async function getInitialData() {
 
   const { data: documents } = await supabase
     .from('documents')
-    .select('file_size, mime_type, category_id, created_at, categories(name, color)')
+    .select('file_size, mime_type, category_id, created_at, category:categories(name, color)')
     .eq('is_deleted', false);
 
   if (!documents) {
@@ -47,8 +48,10 @@ async function getInitialData() {
     byFormat[fmt].count++;
     byFormat[fmt].size += doc.file_size || 0;
 
-    const catName = doc.categories?.name || 'Lainnya';
-    const catColor = doc.categories?.color || '#6B7280';
+    // Type assertion for category relation
+    const category = (doc as any).category as { name: string; color: string } | null;
+    const catName = category?.name || 'Lainnya';
+    const catColor = category?.color || '#6B7280';
     if (!byCategory[catName]) byCategory[catName] = { count: 0, size: 0, color: catColor };
     byCategory[catName].count++;
     byCategory[catName].size += doc.file_size || 0;
@@ -88,3 +91,9 @@ export default async function StoragePage() {
     </MainLayout>
   );
 }
+
+
+
+
+
+

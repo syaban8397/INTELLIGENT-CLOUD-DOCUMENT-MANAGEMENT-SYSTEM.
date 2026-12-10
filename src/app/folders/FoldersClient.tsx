@@ -3,7 +3,8 @@
 import { useState, useEffect } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { Folder } from '@/types';
-import { cn, formatRelativeTime } from '@/lib/utils';
+import { Folder as FolderIcon, Pencil, Trash2, Plus, X } from 'lucide-react';
+import { cn } from '@/lib/utils';
 
 interface FoldersPageProps {
   initialData?: {
@@ -28,9 +29,9 @@ export function FoldersClient({ initialData }: FoldersPageProps) {
       .select(`
         *,
         owner:profiles!folders_owner_id_fkey (id, full_name),
-        children:folders!folders_parent_id_fkey (id, name)
+        children:folders!folders_parent_id_fkey (id, name),
+        documents(count)
       `)
-      .is('parent_id', null)
       .order('name');
     setFolders(data || []);
     setLoading(false);
@@ -43,6 +44,17 @@ export function FoldersClient({ initialData }: FoldersPageProps) {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+
+    const targetParentId = editingFolder ? editingFolder.parent_id : (formData.parent_id || null);
+    const duplicate = folders.some(f =>
+      f.id !== editingFolder?.id &&
+      (f.parent_id || null) === (targetParentId || null) &&
+      f.name.trim().toLowerCase() === formData.name.trim().toLowerCase()
+    );
+    if (duplicate) {
+      setError('Nama folder sudah digunakan pada lokasi yang sama');
+      return;
+    }
 
     try {
       const { data: { user } } = await supabase.auth.getUser();
@@ -92,6 +104,19 @@ export function FoldersClient({ initialData }: FoldersPageProps) {
     if (!confirm(`Hapus folder "${folder.name}"? Dokumen di dalamnya akan dipindahkan ke root.`)) return;
 
     try {
+      // Pindahkan submenu ke parent folder ini dan dokumen ke root terlebih dahulu
+      const { error: reparentError } = await supabase
+        .from('folders')
+        .update({ parent_id: folder.parent_id })
+        .eq('parent_id', folder.id);
+      if (reparentError) throw reparentError;
+
+      const { error: moveError } = await supabase
+        .from('documents')
+        .update({ folder_id: null })
+        .eq('folder_id', folder.id);
+      if (moveError) throw moveError;
+
       const { error } = await supabase
         .from('folders')
         .delete()
@@ -114,28 +139,33 @@ export function FoldersClient({ initialData }: FoldersPageProps) {
   const getChildFolders = (parentId: string) => folders.filter(f => f.parent_id === parentId);
 
   const renderFolderTree = (foldersToRender: Folder[], level = 0) => (
-    <div className={cn('space-y-1', level > 0 && 'ml-6 border-l border-gray-200 pl-4')}>
+    <div className={cn('space-y-1', level > 0 && 'ml-6 border-l border-stone-200 pl-4')}>
       {foldersToRender.map(folder => (
-        <div key={folder.id} className="flex items-center gap-2 p-2 hover:bg-gray-50 rounded-lg">
-          <span className="text-lg">📁</span>
-          <span className="font-medium text-gray-900 flex-1">{folder.name}</span>
-          <span className="text-sm text-gray-400">
-            {folder.children?.length || 0} subfolder, {folder.document_count || 0} dokumen
-          </span>
-          <button
-            onClick={() => handleEdit(folder)}
-            className="p-1 text-gray-400 hover:text-primary-600"
-            title="Edit"
-          >
-            ✏️
-          </button>
-          <button
-            onClick={() => handleDelete(folder)}
-            className="p-1 text-gray-400 hover:text-red-600"
-            title="Hapus"
-          >
-            🗑️
-          </button>
+        <div key={folder.id}>
+          <div className="flex items-center gap-2 p-2 hover:bg-stone-50 rounded-lg">
+            <FolderIcon className="h-5 w-5 flex-shrink-0 text-amber-500" strokeWidth={1.75} />
+            <span className="font-medium text-gray-900 flex-1">{folder.name}</span>
+            <span className="text-sm text-gray-400">
+              {folder.children?.length || 0} subfolder, {folder.documents?.[0]?.count ?? folder.document_count ?? 0} dokumen
+            </span>
+            <button
+              onClick={() => handleEdit(folder)}
+              className="icon-btn p-1.5 hover:text-primary-600"
+              title="Edit"
+              aria-label={`Edit folder ${folder.name}`}
+            >
+              <Pencil className="h-4 w-4" />
+            </button>
+            <button
+              onClick={() => handleDelete(folder)}
+              className="icon-btn p-1.5 hover:bg-red-50 hover:text-red-600"
+              title="Hapus"
+              aria-label={`Hapus folder ${folder.name}`}
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          </div>
+          {renderFolderTree(getChildFolders(folder.id), level + 1)}
         </div>
       ))}
     </div>
@@ -149,7 +179,7 @@ export function FoldersClient({ initialData }: FoldersPageProps) {
           <p className="text-gray-600 mt-1">Kelola struktur folder dokumen Anda</p>
         </div>
         <button onClick={openCreateModal} className="btn-primary">
-          + Buat Folder
+          <Plus className="h-4 w-4" /> Buat Folder
         </button>
       </div>
 
@@ -182,9 +212,10 @@ export function FoldersClient({ initialData }: FoldersPageProps) {
               </h2>
               <button
                 onClick={() => { setShowModal(false); setEditingFolder(null); setFormData({ name: '', parent_id: '' }); }}
-                className="text-gray-400 hover:text-gray-600 text-2xl leading-none"
+                className="icon-btn"
+                aria-label="Tutup"
               >
-                ×
+                <X className="h-5 w-5" />
               </button>
             </div>
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
@@ -195,7 +226,7 @@ export function FoldersClient({ initialData }: FoldersPageProps) {
               )}
               <div>
                 <label htmlFor="folderName" className="label">Nama Folder</label>
-                <input
+                <input suppressHydrationWarning
                   id="folderName"
                   type="text"
                   value={formData.name}
@@ -208,7 +239,7 @@ export function FoldersClient({ initialData }: FoldersPageProps) {
               </div>
               <div>
                 <label htmlFor="parentFolder" className="label">Folder Induk (Opsional)</label>
-                <select
+                <select suppressHydrationWarning
                   id="parentFolder"
                   value={formData.parent_id}
                   onChange={(e) => setFormData(prev => ({ ...prev, parent_id: e.target.value }))}

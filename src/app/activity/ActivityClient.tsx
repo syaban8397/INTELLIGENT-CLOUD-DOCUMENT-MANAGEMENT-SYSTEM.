@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { ActivityLog } from '@/types';
+import { FileText, Folder, Tags, User, Link2, History, Package, type LucideIcon } from 'lucide-react';
 import { formatRelativeTime } from '@/lib/utils';
 
 interface ActivityPageProps {
@@ -92,15 +93,16 @@ export function ActivityClient({ initialData }: ActivityPageProps) {
   };
 
   const getEntityIcon = (type: string) => {
-    const icons: Record<string, string> = {
-      'document': '📄',
-      'folder': '📁',
-      'category': '🏷️',
-      'user': '👤',
-      'share': '🔗',
-      'version': '🕐',
+    const icons: Record<string, LucideIcon> = {
+      'document': FileText,
+      'folder': Folder,
+      'category': Tags,
+      'user': User,
+      'share': Link2,
+      'version': History,
     };
-    return icons[type] || '📦';
+    const Icon = icons[type] || Package;
+    return <Icon className="h-4 w-4 flex-shrink-0 text-gray-400" />;
   };
 
   return (
@@ -115,10 +117,10 @@ export function ActivityClient({ initialData }: ActivityPageProps) {
         <div className="flex flex-col sm:flex-row gap-4">
           <div className="w-full sm:w-48">
             <label htmlFor="actionFilter" className="label">Aksi</label>
-            <select
+            <select suppressHydrationWarning
               id="actionFilter"
               value={filters.action}
-              onChange={(e) => setFilters(prev => ({ ...prev, action: e.target.value, page: 1 }))}
+              onChange={(e) => { setFilters(prev => ({ ...prev, action: e.target.value })); setPage(1); }}
               className="input"
             >
               <option value="">Semua Aksi</option>
@@ -138,10 +140,10 @@ export function ActivityClient({ initialData }: ActivityPageProps) {
           </div>
           <div className="w-full sm:w-48">
             <label htmlFor="entityFilter" className="label">Entitas</label>
-            <select
+            <select suppressHydrationWarning
               id="entityFilter"
               value={filters.entity_type}
-              onChange={(e) => setFilters(prev => ({ ...prev, entity_type: e.target.value, page: 1 }))}
+              onChange={(e) => { setFilters(prev => ({ ...prev, entity_type: e.target.value })); setPage(1); }}
               className="input"
             >
               <option value="">Semua Entitas</option>
@@ -155,21 +157,21 @@ export function ActivityClient({ initialData }: ActivityPageProps) {
           </div>
           <div className="w-full sm:w-48">
             <label htmlFor="dateFrom" className="label">Dari Tanggal</label>
-            <input
+            <input suppressHydrationWarning
               id="dateFrom"
               type="date"
               value={filters.date_from}
-              onChange={(e) => setFilters(prev => ({ ...prev, date_from: e.target.value, page: 1 }))}
+              onChange={(e) => { setFilters(prev => ({ ...prev, date_from: e.target.value })); setPage(1); }}
               className="input"
             />
           </div>
           <div className="w-full sm:w-48">
             <label htmlFor="dateTo" className="label">Sampai Tanggal</label>
-            <input
+            <input suppressHydrationWarning
               id="dateTo"
               type="date"
               value={filters.date_to}
-              onChange={(e) => setFilters(prev => ({ ...prev, date_to: e.target.value, page: 1 }))}
+              onChange={(e) => { setFilters(prev => ({ ...prev, date_to: e.target.value })); setPage(1); }}
               className="input"
             />
           </div>
@@ -203,9 +205,7 @@ export function ActivityClient({ initialData }: ActivityPageProps) {
                 <tbody className="divide-y divide-gray-100">
                   {logs.map((log) => (
                     <tr key={log.id} className="hover:bg-gray-50">
-                      <td className="px-4 py-4 text-sm text-gray-500 whitespace-nowrap">
-                        {formatRelativeTime(log.created_at)}
-                      </td>
+                      <td className="px-4 py-4 text-sm text-gray-500 whitespace-nowrap" suppressHydrationWarning>{formatRelativeTime(log.created_at)}</td>
                       <td className="px-4 py-4">
                         <div className="flex items-center gap-2">
                           <div className="w-6 h-6 rounded-full bg-gray-100 flex items-center justify-center text-xs font-medium text-gray-600">
@@ -215,8 +215,10 @@ export function ActivityClient({ initialData }: ActivityPageProps) {
                         </div>
                       </td>
                       <td className="px-4 py-4">
-                        const actionInfo = getActionLabel(log.action);
-                        <span className={`badge ${actionInfo.color}`}>{actionInfo.label}</span>
+                        {(() => {
+                          const actionInfo = getActionLabel(log.action);
+                          return <span className={`badge ${actionInfo.color}`}>{actionInfo.label}</span>;
+                        })()}
                       </td>
                       <td className="px-4 py-4 text-sm text-gray-500">
                         <span className="flex items-center gap-1">

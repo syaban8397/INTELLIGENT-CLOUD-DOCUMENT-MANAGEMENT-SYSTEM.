@@ -3,7 +3,9 @@
 import { useState, useEffect } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { Document } from '@/types';
+import { FileText, HardDrive, Layers, Tags } from 'lucide-react';
 import { formatFileSize, cn } from '@/lib/utils';
+import { FileIcon } from '@/components/ui/FileIcon';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell
@@ -22,16 +24,6 @@ interface StoragePageProps {
 }
 
 const COLORS = ['#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#6B7280', '#EC4899', '#06B6D4'];
-
-const formatIcons: Record<string, string> = {
-  'application/pdf': '📄',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '📝',
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '📊',
-  'application/vnd.openxmlformats-officedocument.presentationml.presentation': '📑',
-  'image/jpeg': '🖼️',
-  'image/png': '🖼️',
-  'text/plain': '📃',
-};
 
 const formatLabels: Record<string, string> = {
   'application/pdf': 'PDF',
@@ -69,7 +61,7 @@ export function StorageClient({ initialData }: StoragePageProps) {
 
       let query = supabase
         .from('documents')
-        .select('file_size, mime_type, category_id, created_at, categories(name, color)')
+        .select('file_size, mime_type, category_id, created_at, category:categories(name, color)')
         .eq('is_deleted', false);
 
       if (profile.role !== 'admin') {
@@ -83,7 +75,7 @@ export function StorageClient({ initialData }: StoragePageProps) {
         const documentCount = documents.length;
 
         const byFormat: Record<string, { count: number; size: number }> = {};
-        const byCategory: Record<string, { count: number; size: number }> = {};
+        const byCategory: Record<string, { count: number; size: number; color: string }> = {};
         const uploadHistoryMap: Record<string, { count: number; size: number }> = {};
 
         documents.forEach(doc => {
@@ -94,8 +86,9 @@ export function StorageClient({ initialData }: StoragePageProps) {
           byFormat[fmt].size += doc.file_size || 0;
 
           // By category
-          const catName = doc.categories?.name || 'Lainnya';
-          const catColor = doc.categories?.color || '#6B7280';
+          const category = (doc as any).category as { name: string; color: string } | null;
+          const catName = category?.name || 'Lainnya';
+          const catColor = category?.color || '#6B7280';
           if (!byCategory[catName]) byCategory[catName] = { count: 0, size: 0, color: catColor };
           byCategory[catName].count++;
           byCategory[catName].size += doc.file_size || 0;
@@ -135,7 +128,7 @@ export function StorageClient({ initialData }: StoragePageProps) {
     count: data.count,
     size: data.size,
     color: COLORS[i % COLORS.length],
-    icon: formatIcons[mime] || '📎',
+    mime: mime,
   }));
 
   const categoryData = Object.entries(stats.byCategory).map(([name, data], i) => ({
@@ -160,8 +153,8 @@ export function StorageClient({ initialData }: StoragePageProps) {
               <p className="text-sm font-medium text-gray-500">Total Dokumen</p>
               <p className="text-2xl font-bold text-gray-900 mt-1">{stats.documentCount.toLocaleString()}</p>
             </div>
-            <div className="p-3 rounded-xl bg-blue-100 text-blue-600">
-              <span className="text-2xl">📄</span>
+            <div className="p-3 rounded-xl bg-gradient-to-br from-blue-500 to-blue-700 text-white shadow-sm">
+              <FileText className="h-6 w-6" strokeWidth={1.75} />
             </div>
           </div>
         </div>
@@ -171,8 +164,8 @@ export function StorageClient({ initialData }: StoragePageProps) {
               <p className="text-sm font-medium text-gray-500">Total Storage</p>
               <p className="text-2xl font-bold text-gray-900 mt-1">{formatFileSize(stats.totalSize)}</p>
             </div>
-            <div className="p-3 rounded-xl bg-green-100 text-green-600">
-              <span className="text-2xl">💾</span>
+            <div className="p-3 rounded-xl bg-gradient-to-br from-emerald-500 to-emerald-700 text-white shadow-sm">
+              <HardDrive className="h-6 w-6" strokeWidth={1.75} />
             </div>
           </div>
         </div>
@@ -182,8 +175,8 @@ export function StorageClient({ initialData }: StoragePageProps) {
               <p className="text-sm font-medium text-gray-500">Format File</p>
               <p className="text-2xl font-bold text-gray-900 mt-1">{Object.keys(stats.byFormat).length}</p>
             </div>
-            <div className="p-3 rounded-xl bg-yellow-100 text-yellow-600">
-              <span className="text-2xl">📋</span>
+            <div className="p-3 rounded-xl bg-gradient-to-br from-amber-500 to-amber-700 text-white shadow-sm">
+              <Layers className="h-6 w-6" strokeWidth={1.75} />
             </div>
           </div>
         </div>
@@ -193,8 +186,8 @@ export function StorageClient({ initialData }: StoragePageProps) {
               <p className="text-sm font-medium text-gray-500">Kategori</p>
               <p className="text-2xl font-bold text-gray-900 mt-1">{Object.keys(stats.byCategory).length}</p>
             </div>
-            <div className="p-3 rounded-xl bg-purple-100 text-purple-600">
-              <span className="text-2xl">🏷️</span>
+            <div className="p-3 rounded-xl bg-gradient-to-br from-violet-500 to-violet-700 text-white shadow-sm">
+              <Tags className="h-6 w-6" strokeWidth={1.75} />
             </div>
           </div>
         </div>
@@ -213,7 +206,8 @@ export function StorageClient({ initialData }: StoragePageProps) {
                   <XAxis type="number" tick={{ fill: '#64748b', fontSize: 12 }} />
                   <YAxis dataKey="name" type="category" tick={{ fill: '#64748b', fontSize: 12 }} width={80} />
                   <Tooltip
-                    formatter={(value: number) => [value.toString(), 'Dokumen']}
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                    formatter={(value: any) => [String(value ?? 0), 'Dokumen']}
                     contentStyle={{ backgroundColor: 'white', border: '1px solid #e2e8f0', borderRadius: '8px' }}
                   />
                   <Bar dataKey="count" radius={[0, 4, 4, 0]}>
@@ -245,7 +239,7 @@ export function StorageClient({ initialData }: StoragePageProps) {
                     paddingAngle={2}
                     dataKey="size"
                     nameKey="name"
-                    label={({ name, percent }) => `${name} ${(percent * 100).toFixed(1)}%`}
+                    label={({ name, percent }) => `${name} ${((percent ?? 0) * 100).toFixed(1)}%`}
                     labelLine={false}
                   >
                     {categoryData.map((entry, index) => (
@@ -253,7 +247,8 @@ export function StorageClient({ initialData }: StoragePageProps) {
                     ))}
                   </Pie>
                   <Tooltip
-                    formatter={(value: number) => [formatFileSize(value), 'Storage']}
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                    formatter={(value: any) => [formatFileSize(value ?? 0), 'Storage']}
                     contentStyle={{ backgroundColor: 'white', border: '1px solid #e2e8f0', borderRadius: '8px' }}
                   />
                 </PieChart>
@@ -275,9 +270,11 @@ export function StorageClient({ initialData }: StoragePageProps) {
                 <CartesianGrid strokeDasharray="3 3" />
                 <XAxis dataKey="date" tick={{ fill: '#64748b', fontSize: 11 }} tickFormatter={(v) => new Date(v).toLocaleDateString('id-ID', { day: '2-digit', month: 'short' })} />
                 <YAxis tick={{ fill: '#64748b', fontSize: 12 }} />
+                <YAxis yAxisId="right" orientation="right" tick={{ fill: '#64748b', fontSize: 12 }} />
                 <Tooltip
-                  formatter={(value: number, name: string) => [
-                    name === 'count' ? value.toString() : formatFileSize(value),
+                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                  formatter={(value: any, name: any) => [
+                    name === 'count' ? String(value ?? 0) : formatFileSize(value ?? 0),
                     name === 'count' ? 'Dokumen' : 'Storage'
                   ]}
                   contentStyle={{ backgroundColor: 'white', border: '1px solid #e2e8f0', borderRadius: '8px' }}
@@ -313,7 +310,7 @@ export function StorageClient({ initialData }: StoragePageProps) {
                   <tr key={item.name} className="hover:bg-gray-50">
                     <td className="px-4 py-3">
                       <span className="flex items-center gap-2">
-                        <span>{item.icon}</span>
+                        <FileIcon mimeType={item.mime} size="sm" />
                         <span className="font-medium">{item.name}</span>
                       </span>
                     </td>

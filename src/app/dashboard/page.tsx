@@ -3,13 +3,17 @@ import { createServerClient } from '@/lib/supabase/server';
 import { DashboardClient } from './DashboardClient';
 import { redirect } from 'next/navigation';
 
+const COLORS = ['#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#6B7280', '#EC4899', '#06B6D4'];
+
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: 'Dashboard - DocManager',
   description: 'Ringkasan sistem manajemen dokumen',
 };
 
 async function getDashboardData() {
-  const supabase = createServerClient();
+  const supabase = await createServerClient();
   
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return null;
@@ -33,7 +37,7 @@ async function getDashboardData() {
     { data: recentDocuments },
     { data: recentActivity },
     { data: categoryStats },
-    { data: activityTimeline },
+    activityTimelineResult,
   ] = await Promise.all([
     supabase.from('documents').select('*', { count: 'exact', head: true }).eq('is_deleted', false),
     supabase.from('categories').select('*', { count: 'exact', head: true }),
@@ -54,8 +58,16 @@ async function getDashboardData() {
       .select('id, name, color, documents(count)')
       .eq('documents.is_deleted', false),
     // Activity timeline for last 7 days
-    supabase.rpc('get_activity_timeline', { days: 7 }).catch(() => ({ data: null })),
+    (async () => {
+      try {
+        return await supabase.rpc('get_activity_timeline', { days: 7 });
+      } catch {
+        return { data: null };
+      }
+    })(),
   ]);
+
+  const activityTimeline = activityTimelineResult.data || [];
 
   // Get total users and storage for admin
   let totalUsers = 0;
@@ -81,11 +93,19 @@ async function getDashboardData() {
     profile,
     isAdmin,
     stats: {
-      totalDocuments: totalDocuments || 0,
-      totalUsers,
-      totalCategories: totalCategories || 0,
-      totalFolders: totalFolders || 0,
-      totalStorage,
+      total_documents: totalDocuments || 0,
+      total_users: totalUsers,
+      total_categories: totalCategories || 0,
+      total_folders: totalFolders || 0,
+      total_storage: totalStorage,
+      documents_by_category: (categoryStats || [])
+        .filter((c: any) => (c.documents?.[0]?.count || 0) > 0)
+        .map((c: any, i: number) => ({
+          category_name: c.name,
+          count: c.documents?.[0]?.count || 0,
+          color: c.color || COLORS[i % COLORS.length],
+        })),
+      activity_timeline: activityTimeline || [],
     },
     recentDocuments: recentDocuments || [],
     recentActivity: recentActivity || [],
@@ -103,3 +123,8 @@ export default async function DashboardPage() {
 
   return <DashboardClient initialData={data} />;
 }
+
+
+
+
+

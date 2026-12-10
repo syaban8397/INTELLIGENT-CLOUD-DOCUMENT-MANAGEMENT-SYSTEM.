@@ -3,13 +3,14 @@ import { createServerClient } from '@/lib/supabase/server';
 import { FoldersClient } from './FoldersClient';
 import { redirect } from 'next/navigation';
 
+export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: 'Folder - DocManager',
   description: 'Kelola struktur folder dokumen',
 };
 
 async function getInitialData() {
-  const supabase = createServerClient();
+  const supabase = await createServerClient();
   
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return null;
@@ -27,7 +28,8 @@ async function getInitialData() {
     .select(`
       *,
       owner:profiles!folders_owner_id_fkey (id, full_name),
-      children:folders!folders_parent_id_fkey (id, name)
+      children:folders!folders_parent_id_fkey (id, name),
+      documents(count)
     `)
     .eq('owner_id', profile.id)
     .order('name');
@@ -44,3 +46,9 @@ export default async function FoldersPage() {
 
   return <FoldersClient initialData={data} />;
 }
+
+
+
+
+
+

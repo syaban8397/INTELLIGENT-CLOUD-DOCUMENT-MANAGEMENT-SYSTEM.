@@ -3,6 +3,8 @@
 import { useState, useEffect } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { Profile } from '@/types';
+import { Search, Info, Power } from 'lucide-react';
+import { useAuth } from '@/context/AuthContext';
 import { cn, formatRelativeTime } from '@/lib/utils';
 
 interface UsersPageProps {
@@ -15,6 +17,7 @@ interface UsersPageProps {
 }
 
 export function UsersClient({ initialData }: UsersPageProps) {
+  const { profile: currentProfile } = useAuth();
   const [users, setUsers] = useState<Profile[]>(initialData?.users || []);
   const [total, setTotal] = useState(initialData?.total || 0);
   const [page, setPage] = useState(initialData?.page || 1);
@@ -55,6 +58,10 @@ export function UsersClient({ initialData }: UsersPageProps) {
   }, [page, search]);
 
   const handleRoleChange = async (user: Profile, newRole: 'admin' | 'user') => {
+    if (currentProfile && user.id === currentProfile.id) {
+      setError('Anda tidak dapat mengubah peran akun sendiri');
+      return;
+    }
     if (!confirm(`Ubah peran ${user.full_name || 'user'} menjadi ${newRole}?`)) return;
 
     try {
@@ -90,15 +97,39 @@ export function UsersClient({ initialData }: UsersPageProps) {
   };
 
   const handleToggleStatus = async (user: Profile) => {
-    // This would require a status field in profiles table
-    // For now, we'll just show a message
-    alert('Fitur nonaktifkan user memerlukan kolom status di tabel profiles');
+    if (currentProfile && user.id === currentProfile.id) {
+      setError('Anda tidak dapat menonaktifkan akun sendiri');
+      return;
+    }
+
+    const nextActive = user.is_active === false;
+    if (!confirm(`${nextActive ? 'Aktifkan' : 'Nonaktifkan'} pengguna ${user.full_name || 'ini'}?`)) return;
+
+    const { error } = await supabase
+      .from('profiles')
+      .update({ is_active: nextActive })
+      .eq('id', user.id);
+
+    if (error) {
+      setError(error.code === '42703'
+        ? 'Kolom status belum tersedia. Jalankan migrasi 006 terlebih dahulu di Supabase.'
+        : `Gagal mengubah status pengguna: ${error.message}`);
+      return;
+    }
+
+    fetchUsers();
   };
 
   const totalPages = Math.ceil(total / pageSize);
 
   return (
     <div className="space-y-6">
+      {error && (
+        <div role="alert" className="animate-fade-in flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <Info className="h-4 w-4 flex-shrink-0" />
+          {error}
+        </div>
+      )}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Manajemen Pengguna</h1>
@@ -111,14 +142,17 @@ export function UsersClient({ initialData }: UsersPageProps) {
         <div className="flex gap-4">
           <div className="flex-1 max-w-md">
             <label htmlFor="userSearch" className="label">Cari Pengguna</label>
-            <input
-              id="userSearch"
-              type="text"
-              value={search}
-              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-              className="input"
-              placeholder="Cari nama..."
-            />
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+              <input suppressHydrationWarning
+                id="userSearch"
+                type="text"
+                value={search}
+                onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+                className="input pl-10"
+                placeholder="Cari nama..."
+              />
+            </div>
           </div>
         </div>
       </div>
@@ -155,11 +189,14 @@ export function UsersClient({ initialData }: UsersPageProps) {
                             {user.full_name?.charAt(0).toUpperCase() || 'U'}
                           </div>
                           <span className="font-medium text-gray-900">{user.full_name || 'Tanpa nama'}</span>
+                          <span className={cn('badge', user.is_active === false ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700')}>
+                            {user.is_active === false ? 'Nonaktif' : 'Aktif'}
+                          </span>
                         </div>
                       </td>
                       <td className="px-4 py-4 text-gray-500">{user.user_id}</td>
                       <td className="px-4 py-4">
-                        <select
+                        <select suppressHydrationWarning
                           value={user.role}
                           onChange={(e) => handleRoleChange(user, e.target.value as 'admin' | 'user')}
                           className={cn(
@@ -173,17 +210,20 @@ export function UsersClient({ initialData }: UsersPageProps) {
                           <option value="admin">Administrator</option>
                         </select>
                       </td>
-                      <td className="px-4 py-4 text-gray-500">{formatRelativeTime(user.created_at)}</td>
+                      <td className="px-4 py-4 text-gray-500" suppressHydrationWarning>{formatRelativeTime(user.created_at)}</td>
                       <td className="px-4 py-4 text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          <button
-                            onClick={() => handleToggleStatus(user)}
-                            className="btn-ghost btn-sm p-2 text-gray-600 hover:bg-gray-100"
-                            title={user.role === 'admin' ? 'Nonaktifkan admin' : 'Nonaktifkan user'}
-                          >
-                            ⚙️
-                          </button>
-                        </div>
+                        <button
+                          onClick={() => handleToggleStatus(user)}
+                          disabled={currentProfile?.id === user.id}
+                          className={cn(
+                            'btn-ghost btn-sm p-2',
+                            user.is_active === false ? 'text-green-600 hover:bg-green-50' : 'text-red-600 hover:bg-red-50'
+                          )}
+                          title={user.is_active === false ? 'Aktifkan pengguna' : 'Nonaktifkan pengguna'}
+                          aria-label={`${user.is_active === false ? 'Aktifkan' : 'Nonaktifkan'} ${user.full_name || 'pengguna'}`}
+                        >
+                          <Power className="h-4 w-4" />
+                        </button>
                       </td>
                     </tr>
                   ))}

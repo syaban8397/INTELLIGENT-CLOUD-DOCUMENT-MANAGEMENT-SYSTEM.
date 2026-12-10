@@ -3,13 +3,15 @@ import { createServerClient } from '@/lib/supabase/server';
 import { CategoriesClient } from './CategoriesClient';
 import { redirect } from 'next/navigation';
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: 'Kategori - DocManager',
   description: 'Kelola kategori dokumen',
 };
 
 async function getInitialData() {
-  const supabase = createServerClient();
+  const supabase = await createServerClient();
   
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return null;
@@ -44,3 +46,8 @@ export default async function CategoriesPage() {
 
   return <CategoriesClient initialData={data} />;
 }
+
+
+
+
+

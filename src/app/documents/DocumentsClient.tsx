@@ -1,9 +1,13 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { Document, Folder, Category } from '@/types';
-import { formatFileSize, formatRelativeTime, getFileIcon, validateFile, generateStoragePath } from '@/lib/utils';
+import { Download, Trash2, Plus, X, Search, Upload } from 'lucide-react';
+import { formatFileSize, formatRelativeTime, validateFile, generateStoragePath } from '@/lib/utils';
+import { FileIcon } from '@/components/ui/FileIcon';
 import { cn } from '@/lib/utils';
 
 interface DocumentsPageProps {
@@ -15,9 +19,12 @@ interface DocumentsPageProps {
     page: number;
     pageSize: number;
   };
+  scope?: 'mine' | 'all';
+  ownerId?: string;
 }
 
-export function DocumentsClient({ initialData }: DocumentsPageProps) {
+export function DocumentsClient({ initialData, scope = 'all', ownerId }: DocumentsPageProps) {
+  const searchParams = useSearchParams();
   const [documents, setDocuments] = useState<Document[]>(initialData?.documents || []);
   const [folders, setFolders] = useState<Folder[]>(initialData?.folders || []);
   const [categories, setCategories] = useState<Category[]>(initialData?.categories || []);
@@ -29,12 +36,26 @@ export function DocumentsClient({ initialData }: DocumentsPageProps) {
   const [showUpload, setShowUpload] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [uploadProgress, setUploadProgress] = useState<Record<string, number>>({});
-  const [filters, setFilters] = useState({
-    query: '',
+  const [filters, setFilters] = useState<{
+    query: string;
+    category_id: string;
+    folder_id: string;
+    mime_type: string;
+    owner_query: string;
+    date_from: string;
+    date_to: string;
+    sort_by: 'name' | 'title' | 'created_at' | 'updated_at' | 'file_size';
+    sort_order: 'asc' | 'desc';
+  }>({
+    query: searchParams.get('q') ?? '',
     category_id: '',
     folder_id: '',
-    sort_by: 'created_at' as const,
-    sort_order: 'desc' as const,
+    mime_type: '',
+    owner_query: '',
+    date_from: '',
+    date_to: '',
+    sort_by: 'created_at',
+    sort_order: 'desc',
   });
   const [error, setError] = useState('');
 
@@ -48,14 +69,17 @@ export function DocumentsClient({ initialData }: DocumentsPageProps) {
       .from('documents')
       .select(`
         *,
-        categories (id, name, color),
-        folders (id, name),
+        category:categories (id, name, color),
+        folder:folders (id, name),
         profiles!documents_owner_id_fkey (id, full_name)
       `, { count: 'exact' })
       .eq('is_deleted', false)
       .order(filters.sort_by, { ascending: filters.sort_order === 'asc' })
       .range((page - 1) * pageSize, page * pageSize - 1);
 
+    if (scope === 'mine' && ownerId) {
+      query = query.eq('owner_id', ownerId);
+    }
     if (filters.query) {
       query = query.ilike('title', `%${filters.query}%`);
     }
@@ -63,7 +87,26 @@ export function DocumentsClient({ initialData }: DocumentsPageProps) {
       query = query.eq('category_id', filters.category_id);
     }
     if (filters.folder_id) {
-      query = query.eq('folder_id', filters.folder_id);
+      query = filters.folder_id === 'root'
+        ? query.is('folder_id', null)
+        : query.eq('folder_id', filters.folder_id);
+    }
+    if (filters.mime_type) {
+      query = query.eq('mime_type', filters.mime_type);
+    }
+    if (filters.date_from) {
+      query = query.gte('created_at', filters.date_from);
+    }
+    if (filters.date_to) {
+      query = query.lte('created_at', `${filters.date_to}T23:59:59`);
+    }
+    if (filters.owner_query) {
+      const { data: matchedProfiles } = await supabase
+        .from('profiles')
+        .select('id')
+        .ilike('full_name', `%${filters.owner_query}%`);
+      const ownerIds = (matchedProfiles || []).map(p => p.id);
+      query = query.in('owner_id', ownerIds.length > 0 ? ownerIds : ['00000000-0000-0000-0000-000000000000']);
     }
 
     const { data, error, count } = await query;
@@ -80,7 +123,7 @@ export function DocumentsClient({ initialData }: DocumentsPageProps) {
   const fetchFolders = async () => {
     const { data } = await supabase
       .from('folders')
-      .select('id, name, parent_id')
+      .select('id, name, parent_id, owner_id, created_at, updated_at')
       .order('name');
     setFolders(data || []);
   };
@@ -88,7 +131,7 @@ export function DocumentsClient({ initialData }: DocumentsPageProps) {
   const fetchCategories = async () => {
     const { data } = await supabase
       .from('categories')
-      .select('id, name, color')
+      .select('id, name, description, color, created_at, updated_at')
       .order('name');
     setCategories(data || []);
   };
@@ -98,6 +141,15 @@ export function DocumentsClient({ initialData }: DocumentsPageProps) {
     fetchFolders();
     fetchCategories();
   }, [page, filters]);
+
+  useEffect(() => {
+    const q = searchParams.get('q');
+    if (q !== null) {
+      setFilters(prev => (prev.query === q ? prev : { ...prev, query: q }));
+      setPage(1);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
@@ -143,8 +195,9 @@ export function DocumentsClient({ initialData }: DocumentsPageProps) {
 
         if (!profile) throw new Error('Profile not found');
 
-        // Generate storage path
-        const storagePath = generateStoragePath(profile.id, filters.folder_id || null, file.name);
+        // Generate storage path (filter 'root' berarti tanpa folder)
+        const uploadFolderId = filters.folder_id && filters.folder_id !== 'root' ? filters.folder_id : null;
+        const storagePath = generateStoragePath(profile.id, uploadFolderId, file.name);
 
         // Upload to storage
         const { error: uploadError } = await supabase.storage
@@ -169,7 +222,7 @@ export function DocumentsClient({ initialData }: DocumentsPageProps) {
             mime_type: file.type,
             extension: file.name.split('.').pop() || '',
             owner_id: profile.id,
-            folder_id: filters.folder_id || null,
+            folder_id: uploadFolderId,
             category_id: filters.category_id || categories[0]?.id,
             current_version: 1,
             classification_status: 'pending',
@@ -206,6 +259,19 @@ export function DocumentsClient({ initialData }: DocumentsPageProps) {
           p_entity_id: newDoc?.id,
           p_metadata: { file_name: file.name, file_size: file.size },
         });
+
+        // Picu klasifikasi otomatis berbasis kata kunci (Edge Function)
+        if (newDoc) {
+          const { error: fnError } = await supabase.functions.invoke('document-classification', {
+            body: { documentId: newDoc.id, filePath: storagePath, mimeType: file.type },
+          });
+          if (fnError) {
+            await supabase
+              .from('documents')
+              .update({ classification_status: 'failed' })
+              .eq('id', newDoc.id);
+          }
+        }
 
       } catch (err) {
         setError(`Gagal mengunggah ${file.name}: ${err instanceof Error ? err.message : 'Unknown error'}`);
@@ -270,7 +336,7 @@ export function DocumentsClient({ initialData }: DocumentsPageProps) {
           className="btn-primary"
           disabled={uploading}
         >
-          + Unggah Dokumen
+          <Plus className="h-4 w-4" /> Unggah Dokumen
         </button>
       </div>
 
@@ -279,21 +345,24 @@ export function DocumentsClient({ initialData }: DocumentsPageProps) {
         <div className="flex flex-col sm:flex-row gap-4">
           <div className="flex-1">
             <label htmlFor="search" className="label">Cari</label>
-            <input
-              id="search"
-              type="text"
-              value={filters.query}
-              onChange={(e) => setFilters(prev => ({ ...prev, query: e.target.value, page: 1 }))}
-              className="input"
-              placeholder="Cari nama dokumen..."
-            />
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+              <input suppressHydrationWarning
+                id="search"
+                type="text"
+                value={filters.query}
+                onChange={(e) => { setFilters(prev => ({ ...prev, query: e.target.value })); setPage(1); }}
+                className="input pl-10"
+                placeholder="Cari nama dokumen..."
+              />
+            </div>
           </div>
           <div className="w-full sm:w-48">
             <label htmlFor="category" className="label">Kategori</label>
-            <select
+            <select suppressHydrationWarning
               id="category"
               value={filters.category_id}
-              onChange={(e) => setFilters(prev => ({ ...prev, category_id: e.target.value, page: 1 }))}
+              onChange={(e) => { setFilters(prev => ({ ...prev, category_id: e.target.value })); setPage(1); }}
               className="input"
             >
               <option value="">Semua Kategori</option>
@@ -304,10 +373,10 @@ export function DocumentsClient({ initialData }: DocumentsPageProps) {
           </div>
           <div className="w-full sm:w-48">
             <label htmlFor="folder" className="label">Folder</label>
-            <select
+            <select suppressHydrationWarning
               id="folder"
               value={filters.folder_id}
-              onChange={(e) => setFilters(prev => ({ ...prev, folder_id: e.target.value, page: 1 }))}
+              onChange={(e) => { setFilters(prev => ({ ...prev, folder_id: e.target.value })); setPage(1); }}
               className="input"
             >
               <option value="">Semua Folder</option>
@@ -319,12 +388,13 @@ export function DocumentsClient({ initialData }: DocumentsPageProps) {
           </div>
           <div className="w-full sm:w-48">
             <label htmlFor="sort" className="label">Urutkan</label>
-            <select
+            <select suppressHydrationWarning
               id="sort"
               value={`${filters.sort_by}:${filters.sort_order}`}
               onChange={(e) => {
                 const [sort_by, sort_order] = e.target.value.split(':');
-                setFilters(prev => ({ ...prev, sort_by: sort_by as any, sort_order: sort_order as any }));
+                setFilters(prev => ({ ...prev, sort_by: sort_by as typeof prev.sort_by, sort_order: sort_order as typeof prev.sort_order }));
+                setPage(1);
               }}
               className="input"
             >
@@ -335,6 +405,57 @@ export function DocumentsClient({ initialData }: DocumentsPageProps) {
               <option value="file_size:desc">Ukuran (Besar-Kecil)</option>
               <option value="file_size:asc">Ukuran (Kecil-Besar)</option>
             </select>
+          </div>
+        </div>
+        <div className="mt-4 flex flex-col gap-4 border-t border-stone-100 pt-4 sm:flex-row">
+          <div className="w-full sm:w-48">
+            <label htmlFor="formatFilter" className="label">Format</label>
+            <select suppressHydrationWarning
+              id="formatFilter"
+              value={filters.mime_type}
+              onChange={(e) => { setFilters(prev => ({ ...prev, mime_type: e.target.value })); setPage(1); }}
+              className="input"
+            >
+              <option value="">Semua Format</option>
+              <option value="application/pdf">PDF</option>
+              <option value="application/vnd.openxmlformats-officedocument.wordprocessingml.document">DOCX</option>
+              <option value="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">XLSX</option>
+              <option value="application/vnd.openxmlformats-officedocument.presentationml.presentation">PPTX</option>
+              <option value="image/jpeg">JPG</option>
+              <option value="image/png">PNG</option>
+              <option value="text/plain">TXT</option>
+            </select>
+          </div>
+          <div className="flex-1">
+            <label htmlFor="ownerFilter" className="label">Pemilik</label>
+            <input suppressHydrationWarning
+              id="ownerFilter"
+              type="text"
+              value={filters.owner_query}
+              onChange={(e) => { setFilters(prev => ({ ...prev, owner_query: e.target.value })); setPage(1); }}
+              className="input"
+              placeholder="Cari nama pemilik..."
+            />
+          </div>
+          <div className="w-full sm:w-44">
+            <label htmlFor="dateFromFilter" className="label">Dari Tanggal</label>
+            <input suppressHydrationWarning
+              id="dateFromFilter"
+              type="date"
+              value={filters.date_from}
+              onChange={(e) => { setFilters(prev => ({ ...prev, date_from: e.target.value })); setPage(1); }}
+              className="input"
+            />
+          </div>
+          <div className="w-full sm:w-44">
+            <label htmlFor="dateToFilter" className="label">Sampai Tanggal</label>
+            <input suppressHydrationWarning
+              id="dateToFilter"
+              type="date"
+              value={filters.date_to}
+              onChange={(e) => { setFilters(prev => ({ ...prev, date_to: e.target.value })); setPage(1); }}
+              className="input"
+            />
           </div>
         </div>
       </div>
@@ -350,7 +471,7 @@ export function DocumentsClient({ initialData }: DocumentsPageProps) {
           <div className="p-8 text-center">
             <p className="text-gray-500 mb-4">Belum ada dokumen</p>
             <button onClick={() => setShowUpload(true)} className="btn-primary">
-              Unggah Dokumen Pertama
+              <Upload className="h-4 w-4" /> Unggah Dokumen Pertama
             </button>
           </div>
         ) : (
@@ -372,29 +493,27 @@ export function DocumentsClient({ initialData }: DocumentsPageProps) {
                     <tr key={doc.id} className="hover:bg-gray-50">
                       <td className="px-4 py-4">
                         <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-lg bg-gray-100 flex items-center justify-center text-lg">
-                            {getFileIcon(doc.mime_type)}
-                          </div>
+                          <FileIcon mimeType={doc.mime_type} />
                           <div>
-                            <p className="font-medium text-gray-900 truncate max-w-xs">{doc.title}</p>
+                            <Link href={`/documents/${doc.id}`} className="font-medium text-gray-900 truncate max-w-xs hover:text-primary-600 transition-colors" title={doc.title}>{doc.title}</Link>
                             <p className="text-sm text-gray-500">{doc.file_name}</p>
                           </div>
                         </div>
                       </td>
                       <td className="px-4 py-4">
-                        {doc.categories && (
-                          <span className="badge" style={{ backgroundColor: doc.categories.color + '20', color: doc.categories.color }}>
-                            {doc.categories.name}
+                        {doc.category && (
+                          <span className="badge" style={{ backgroundColor: doc.category.color + '20', color: doc.category.color }}>
+                            {doc.category.name}
                           </span>
                         )}
                       </td>
                       <td className="px-4 py-4 text-sm text-gray-500">
-                        {doc.folders?.name || '—'}
+                        {doc.folder?.name || '—'}
                       </td>
                       <td className="px-4 py-4 text-sm text-gray-500">
                         {formatFileSize(doc.file_size)}
                       </td>
-                      <td className="px-4 py-4 text-sm text-gray-500">
+                      <td className="px-4 py-4 text-sm text-gray-500" suppressHydrationWarning>
                         {formatRelativeTime(doc.created_at)}
                       </td>
                       <td className="px-4 py-4 text-right">
@@ -404,14 +523,14 @@ export function DocumentsClient({ initialData }: DocumentsPageProps) {
                             className="btn-ghost btn-sm p-2"
                             title="Unduh"
                           >
-                            📥
+                            <Download className="h-4 w-4" />
                           </a>
                           <button
                             onClick={() => handleDelete(doc)}
                             className="btn-ghost btn-sm p-2 text-red-600 hover:bg-red-50"
                             title="Hapus"
                           >
-                            🗑️
+                            <Trash2 className="h-4 w-4" />
                           </button>
                         </div>
                       </td>
@@ -457,13 +576,14 @@ export function DocumentsClient({ initialData }: DocumentsPageProps) {
               <h2 className="text-xl font-semibold text-gray-900">Unggah Dokumen</h2>
               <button
                 onClick={() => { setShowUpload(false); setSelectedFiles([]); }}
-                className="text-gray-400 hover:text-gray-600 text-2xl leading-none"
+                className="icon-btn"
+                aria-label="Tutup"
               >
-                ×
+                <X className="h-5 w-5" />
               </button>
             </div>
             <div className="p-6 space-y-4">
-              <input
+              <input suppressHydrationWarning
                 type="file"
                 multiple
                 onChange={handleFileSelect}
@@ -476,7 +596,7 @@ export function DocumentsClient({ initialData }: DocumentsPageProps) {
                 <div className="space-y-2 max-h-60 overflow-y-auto">
                   {selectedFiles.map((file, index) => (
                     <div key={index} className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-                      <span className="text-2xl">{getFileIcon(file.type)}</span>
+                      <FileIcon mimeType={file.type} size="sm" />
                       <div className="flex-1 min-w-0">
                         <p className="font-medium text-gray-900 truncate">{file.name}</p>
                         <p className="text-sm text-gray-500">{formatFileSize(file.size)}</p>
@@ -494,10 +614,11 @@ export function DocumentsClient({ initialData }: DocumentsPageProps) {
                       </div>
                       <button
                         onClick={() => removeFile(index)}
-                        className="text-gray-400 hover:text-red-600"
+                        className="icon-btn hover:bg-red-50 hover:text-red-600"
                         disabled={uploading}
+                        aria-label={`Hapus ${file.name} dari daftar`}
                       >
-                        ×
+                        <X className="h-4 w-4" />
                       </button>
                     </div>
                   ))}

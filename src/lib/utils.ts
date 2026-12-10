@@ -78,16 +78,6 @@ export function isPreviewable(mimeType: string): boolean {
   return previewableTypes.includes(mimeType);
 }
 
-export function getFileIcon(mimeType: string): string {
-  if (mimeType === 'application/pdf') return '📄';
-  if (mimeType.includes('wordprocessingml')) return '📝';
-  if (mimeType.includes('spreadsheetml')) return '📊';
-  if (mimeType.includes('presentationml')) return '📑';
-  if (mimeType.startsWith('image/')) return '🖼️';
-  if (mimeType === 'text/plain') return '📃';
-  return '📎';
-}
-
 export function validateFile(file: File): { valid: boolean; error?: string } {
   const MAX_SIZE = 50 * 1024 * 1024; // 50MB
   const ALLOWED_TYPES = [

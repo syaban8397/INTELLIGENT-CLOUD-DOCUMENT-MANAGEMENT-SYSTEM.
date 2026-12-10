@@ -4,6 +4,7 @@ export interface Profile {
   full_name: string | null;
   avatar_url: string | null;
   role: 'admin' | 'user';
+  is_active?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -16,6 +17,7 @@ export interface Category {
   created_at: string;
   updated_at: string;
   document_count?: number;
+  documents?: { count: number }[];
 }
 
 export interface Folder {
@@ -27,6 +29,7 @@ export interface Folder {
   updated_at: string;
   children?: Folder[];
   document_count?: number;
+  documents?: { count: number }[];
 }
 
 export interface Document {
@@ -110,6 +113,7 @@ export interface ActivityLog {
   user_agent: string | null;
   created_at: string;
   user?: Profile;
+  profiles?: Profile;
 }
 
 export interface StorageStats {
@@ -125,8 +129,8 @@ export interface DashboardStats {
   total_categories: number;
   total_folders: number;
   total_storage: number;
-  recent_documents: Document[];
-  recent_activity: ActivityLog[];
+  recent_documents?: Document[];
+  recent_activity?: ActivityLog[];
   documents_by_category: { category_name: string; count: number; color: string }[];
   activity_timeline: { date: string; count: number }[];
 }

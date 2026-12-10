@@ -3,7 +3,9 @@
 import { useState, useEffect } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { DocumentVersion, Document } from '@/types';
-import { formatRelativeTime, formatFileSize, getFileIcon } from '@/lib/utils';
+import { Download, RotateCcw, ArrowLeft, ChevronRight, CheckCircle2, AlertCircle } from 'lucide-react';
+import { formatRelativeTime, formatFileSize, cn } from '@/lib/utils';
+import { FileIcon } from '@/components/ui/FileIcon';
 
 interface VersionsPageProps {
   initialData?: {
@@ -17,6 +19,22 @@ export function VersionsClient({ initialData }: VersionsPageProps) {
   const [selectedDoc, setSelectedDoc] = useState<Document | null>(null);
   const [versions, setVersions] = useState<DocumentVersion[]>([]);
   const [versionsLoading, setVersionsLoading] = useState(false);
+  const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const noticeBanner = notice ? (
+    <div
+      role={notice.type === 'error' ? 'alert' : 'status'}
+      className={cn(
+        'animate-fade-in flex items-center gap-2 rounded-lg border px-4 py-3 text-sm',
+        notice.type === 'success'
+          ? 'border-green-200 bg-green-50 text-green-700'
+          : 'border-red-200 bg-red-50 text-red-700'
+      )}
+    >
+      {notice.type === 'success' ? <CheckCircle2 className="h-4 w-4 flex-shrink-0" /> : <AlertCircle className="h-4 w-4 flex-shrink-0" />}
+      {notice.text}
+    </div>
+  ) : null;
 
   const supabase = createClient();
 
@@ -32,7 +50,7 @@ export function VersionsClient({ initialData }: VersionsPageProps) {
     if (profile) {
       const { data } = await supabase
         .from('documents')
-        .select('id, title, file_name, current_version, updated_at')
+        .select('id, title, description, file_path, file_name, file_size, mime_type, extension, owner_id, folder_id, category_id, current_version, is_deleted, deleted_at, classification_status, classification_result, created_at, updated_at')
         .eq('owner_id', profile.id)
         .eq('is_deleted', false)
         .order('updated_at', { ascending: false });
@@ -65,7 +83,9 @@ export function VersionsClient({ initialData }: VersionsPageProps) {
   };
 
   const handleRestore = async (version: DocumentVersion) => {
-    if (!confirm(`Pulihkan ke versi ${version.version_number}? Versi saat ini akan disimpan sebagai versi baru.`)) return;
+    if (!confirm(`Pulihkan ke versi ${version.version_number}? Pemulihan akan dibuat sebagai versi baru.`)) return;
+
+    let uploadedPath: string | null = null;
 
     try {
       const { data: { user } } = await supabase.auth.getUser();
@@ -77,60 +97,78 @@ export function VersionsClient({ initialData }: VersionsPageProps) {
 
       if (!profile || !selectedDoc) return;
 
-      // Get current file to create new version
-      const { data: currentFile } = await supabase.storage
+      const nextVersion = Math.max(selectedDoc.current_version, versions[0]?.version_number ?? 0) + 1;
+
+      // Unduh berkas versi yang akan dipulihkan, lalu simpan sebagai salinan
+      // versi baru agar nomor versi selalu naik dan tidak menimpa berkas lama.
+      const { data: restoredFile, error: downloadError } = await supabase.storage
         .from('documents')
-        .download(selectedDoc.file_path);
+        .download(version.file_path);
 
-      if (currentFile) {
-        const newVersionPath = selectedDoc.file_path.replace(
-          /_v\d+\./,
-          `_v${selectedDoc.current_version + 1}.`
-        );
+      if (downloadError || !restoredFile) {
+        throw downloadError ?? new Error('Gagal mengunduh berkas versi');
+      }
 
-        await supabase.storage
-          .from('documents')
-          .upload(newVersionPath, currentFile);
+      const newPath = /_v\d+\./.test(version.file_path)
+        ? version.file_path.replace(/_v\d+\./, `_v${nextVersion}.`)
+        : version.file_path.replace(/(\.[^/.]+)$/, `_v${nextVersion}$1`);
+      uploadedPath = newPath;
 
-        // Update document with new version
-        await supabase
-          .from('documents')
-          .update({
-            file_path: version.file_path,
-            file_size: version.file_size,
-            mime_type: version.mime_type,
-            current_version: version.version_number,
-          })
-          .eq('id', selectedDoc.id);
+      const { error: uploadError } = await supabase.storage
+        .from('documents')
+        .upload(newPath, restoredFile, { upsert: false });
 
-        // Create version record for restore action
-        await supabase
-          .from('document_versions')
-          .insert({
-            document_id: selectedDoc.id,
-            version_number: selectedDoc.current_version + 1,
-            file_path: version.file_path,
-            file_size: version.file_size,
-            mime_type: version.mime_type,
-            changed_by: profile.id,
-            change_summary: `Dipulihkan dari versi ${version.version_number}`,
-          });
+      if (uploadError) throw uploadError;
 
-        // Log activity
-        await supabase.rpc('log_activity', {
-          p_user_id: profile.id,
-          p_action: 'restore_version',
-          p_entity_type: 'document',
-          p_entity_id: selectedDoc.id,
-          p_metadata: { restored_version: version.version_number },
+      const { error: insertError } = await supabase
+        .from('document_versions')
+        .insert({
+          document_id: selectedDoc.id,
+          version_number: nextVersion,
+          file_path: newPath,
+          file_size: version.file_size,
+          mime_type: version.mime_type,
+          changed_by: profile.id,
+          change_summary: `Dipulihkan dari versi ${version.version_number}`,
         });
 
-        fetchVersions(selectedDoc.id);
-        fetchDocuments();
-        alert('Versi berhasil dipulihkan');
-      }
+      if (insertError) throw insertError;
+
+      const { error: updateError } = await supabase
+        .from('documents')
+        .update({
+          file_path: newPath,
+          file_size: version.file_size,
+          mime_type: version.mime_type,
+          current_version: nextVersion,
+        })
+        .eq('id', selectedDoc.id);
+
+      if (updateError) throw updateError;
+
+      await supabase.rpc('log_activity', {
+        p_user_id: profile.id,
+        p_action: 'restore_version',
+        p_entity_type: 'document',
+        p_entity_id: selectedDoc.id,
+        p_metadata: { restored_version: version.version_number, new_version: nextVersion },
+      });
+
+      setSelectedDoc(prev => prev ? {
+        ...prev,
+        file_path: newPath,
+        file_size: version.file_size,
+        mime_type: version.mime_type,
+        current_version: nextVersion,
+      } : prev);
+      fetchVersions(selectedDoc.id);
+      fetchDocuments();
+      setNotice({ type: 'success', text: `Versi ${version.version_number} berhasil dipulihkan sebagai versi ${nextVersion}` });
     } catch (err) {
-      alert('Gagal memulihkan versi');
+      if (uploadedPath) {
+        await supabase.storage.from('documents').remove([uploadedPath]);
+      }
+      setNotice({ type: 'error', text: 'Gagal memulihkan versi' });
     }
   };
 
@@ -147,6 +185,7 @@ export function VersionsClient({ initialData }: VersionsPageProps) {
   if (!selectedDoc) {
     return (
       <div className="space-y-6">
+        {noticeBanner}
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Riwayat Versi Dokumen</h1>
           <p className="text-gray-600 mt-1">Lihat dan pulihkan versi sebelumnya dari dokumen Anda</p>
@@ -172,15 +211,13 @@ export function VersionsClient({ initialData }: VersionsPageProps) {
                     className="w-full text-left p-4 hover:bg-gray-50 rounded-lg border border-gray-200 transition-colors flex items-center justify-between"
                   >
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-lg bg-gray-100 flex items-center justify-center text-lg">
-                        {getFileIcon(doc.mime_type)}
-                      </div>
+                      <FileIcon mimeType={doc.mime_type} />
                       <div>
                         <p className="font-medium text-gray-900">{doc.title}</p>
                         <p className="text-sm text-gray-500">{doc.file_name} • Versi {doc.current_version}</p>
                       </div>
                     </div>
-                    <span className="text-gray-400">→</span>
+                    <ChevronRight className="h-5 w-5 flex-shrink-0 text-gray-400" />
                   </button>
                 ))}
               </div>
@@ -193,7 +230,8 @@ export function VersionsClient({ initialData }: VersionsPageProps) {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      {noticeBanner}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Riwayat Versi</h1>
           <p className="text-gray-600 mt-1">{selectedDoc.title} • Versi saat ini: {selectedDoc.current_version}</p>
@@ -202,7 +240,7 @@ export function VersionsClient({ initialData }: VersionsPageProps) {
           onClick={() => setSelectedDoc(null)}
           className="btn-secondary"
         >
-          ← Kembali ke Daftar
+          <ArrowLeft className="h-4 w-4" /> Kembali ke Daftar
         </button>
       </div>
 
@@ -234,7 +272,7 @@ export function VersionsClient({ initialData }: VersionsPageProps) {
                       </span>
                     </td>
                     <td className="px-4 py-4 text-gray-900">{version.changed_by_profile?.full_name || 'User'}</td>
-                    <td className="px-4 py-4 text-gray-500">{formatRelativeTime(version.created_at)}</td>
+                    <td className="px-4 py-4 text-gray-500" suppressHydrationWarning>{formatRelativeTime(version.created_at)}</td>
                     <td className="px-4 py-4 text-gray-500">{formatFileSize(version.file_size)}</td>
                     <td className="px-4 py-4 text-gray-500">{version.change_summary || '—'}</td>
                     <td className="px-4 py-4 text-right">
@@ -244,7 +282,7 @@ export function VersionsClient({ initialData }: VersionsPageProps) {
                           className="btn-ghost btn-sm p-2"
                           title="Unduh versi ini"
                         >
-                          📥
+                          <Download className="h-4 w-4" />
                         </button>
                         {version.version_number !== selectedDoc.current_version && (
                           <button
@@ -252,7 +290,7 @@ export function VersionsClient({ initialData }: VersionsPageProps) {
                             className="btn-ghost btn-sm p-2 text-green-600 hover:bg-green-50"
                             title="Pulihkan versi ini"
                           >
-                            ↩️
+                            <RotateCcw className="h-4 w-4" />
                           </button>
                         )}
                       </div>

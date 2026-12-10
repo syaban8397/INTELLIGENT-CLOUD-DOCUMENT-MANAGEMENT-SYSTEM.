@@ -1,25 +1,64 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Sun, Moon, Monitor, CheckCircle2 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { cn } from '@/lib/utils';
+
+interface SettingsState {
+  language: string;
+  timezone: string;
+  dateFormat: string;
+  emailNotifications: boolean;
+  pushNotifications: boolean;
+  activityDigest: boolean;
+  theme: 'light' | 'dark' | 'system';
+  compactMode: boolean;
+}
+
+const DEFAULT_SETTINGS: SettingsState = {
+  language: 'id',
+  timezone: 'Asia/Jakarta',
+  dateFormat: 'DD/MM/YYYY',
+  emailNotifications: true,
+  pushNotifications: false,
+  activityDigest: false,
+  theme: 'light',
+  compactMode: false,
+};
 
 export function SettingsClient() {
   const { profile } = useAuth();
   const [activeTab, setActiveTab] = useState<'general' | 'notifications' | 'appearance'>('general');
-  const [settings, setSettings] = useState({
-    language: 'id',
-    timezone: 'Asia/Jakarta',
-    dateFormat: 'DD/MM/YYYY',
-    emailNotifications: true,
-    pushNotifications: false,
-    activityDigest: false,
-    theme: 'light' as 'light' | 'dark' | 'system',
-    compactMode: false,
-  });
+  const [settings, setSettings] = useState<SettingsState>(DEFAULT_SETTINGS);
+  const [notice, setNotice] = useState<string | null>(null);
+  const storageKey = `docmanager-settings-${profile?.id ?? 'guest'}`;
 
-  const handleChange = (key: string, value: any) => {
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(storageKey);
+      if (saved) {
+        setSettings({ ...DEFAULT_SETTINGS, ...(JSON.parse(saved) as Partial<SettingsState>) });
+      } else {
+        setSettings(DEFAULT_SETTINGS);
+      }
+    } catch {
+      setSettings(DEFAULT_SETTINGS);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile?.id]);
+
+  const handleChange = (key: keyof SettingsState, value: string | boolean) => {
     setSettings(prev => ({ ...prev, [key]: value }));
+  };
+
+  const handleSave = () => {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(settings));
+      setNotice('Pengaturan berhasil disimpan pada perangkat ini');
+    } catch {
+      setNotice('Gagal menyimpan pengaturan pada perangkat ini');
+    }
   };
 
   return (
@@ -76,7 +115,7 @@ export function SettingsClient() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
             <div>
               <label htmlFor="language" className="label">Bahasa</label>
-              <select
+              <select suppressHydrationWarning
                 id="language"
                 value={settings.language}
                 onChange={(e) => handleChange('language', e.target.value)}
@@ -88,7 +127,7 @@ export function SettingsClient() {
             </div>
             <div>
               <label htmlFor="timezone" className="label">Zona Waktu</label>
-              <select
+              <select suppressHydrationWarning
                 id="timezone"
                 value={settings.timezone}
                 onChange={(e) => handleChange('timezone', e.target.value)}
@@ -102,7 +141,7 @@ export function SettingsClient() {
             </div>
             <div>
               <label htmlFor="dateFormat" className="label">Format Tanggal</label>
-              <select
+              <select suppressHydrationWarning
                 id="dateFormat"
                 value={settings.dateFormat}
                 onChange={(e) => handleChange('dateFormat', e.target.value)}
@@ -130,7 +169,7 @@ export function SettingsClient() {
           
           <div className="space-y-4">
             <label className="flex items-center gap-3 cursor-pointer">
-              <input
+              <input suppressHydrationWarning
                 type="checkbox"
                 checked={settings.emailNotifications}
                 onChange={(e) => handleChange('emailNotifications', e.target.checked)}
@@ -141,7 +180,7 @@ export function SettingsClient() {
             <p className="ml-7 text-sm text-gray-500">Terima notifikasi email untuk aktivitas penting</p>
 
             <label className="flex items-center gap-3 cursor-pointer">
-              <input
+              <input suppressHydrationWarning
                 type="checkbox"
                 checked={settings.pushNotifications}
                 onChange={(e) => handleChange('pushNotifications', e.target.checked)}
@@ -152,7 +191,7 @@ export function SettingsClient() {
             <p className="ml-7 text-sm text-gray-500">Terima notifikasi browser secara real-time</p>
 
             <label className="flex items-center gap-3 cursor-pointer">
-              <input
+              <input suppressHydrationWarning
                 type="checkbox"
                 checked={settings.activityDigest}
                 onChange={(e) => handleChange('activityDigest', e.target.checked)}
@@ -180,7 +219,7 @@ export function SettingsClient() {
                     ? 'border-primary-600 bg-primary-50'
                     : 'border-gray-200 hover:border-gray-300'
                 )}>
-                  <input
+                  <input suppressHydrationWarning
                     type="radio"
                     name="theme"
                     value={theme}
@@ -189,10 +228,10 @@ export function SettingsClient() {
                     className="sr-only"
                   />
                   <div className="text-center">
-                    <div className="text-3xl mb-1">
-                      {theme === 'light' && '☀️'}
-                      {theme === 'dark' && '🌙'}
-                      {theme === 'system' && '💻'}
+                    <div className="mb-1 flex justify-center text-3xl text-primary-600">
+                      {theme === 'light' && <Sun className="h-8 w-8" strokeWidth={1.5} />}
+                      {theme === 'dark' && <Moon className="h-8 w-8" strokeWidth={1.5} />}
+                      {theme === 'system' && <Monitor className="h-8 w-8" strokeWidth={1.5} />}
                     </div>
                     <span className="font-medium capitalize">{theme}</span>
                   </div>
@@ -203,7 +242,7 @@ export function SettingsClient() {
 
           <div>
             <label className="flex items-center gap-3 cursor-pointer">
-              <input
+              <input suppressHydrationWarning
                 type="checkbox"
                 checked={settings.compactMode}
                 onChange={(e) => handleChange('compactMode', e.target.checked)}
@@ -217,8 +256,13 @@ export function SettingsClient() {
       )}
 
       {/* Save Button */}
-      <div className="flex justify-end">
-        <button className="btn-primary">
+      <div className="flex items-center justify-end gap-4">
+        {notice && (
+          <p role="status" className="flex items-center gap-1.5 text-sm text-green-700">
+            <CheckCircle2 className="h-4 w-4" /> {notice}
+          </p>
+        )}
+        <button className="btn-primary" onClick={handleSave}>
           Simpan Pengaturan
         </button>
       </div>

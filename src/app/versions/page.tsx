@@ -4,13 +4,14 @@ import { VersionsClient } from './VersionsClient';
 import { redirect } from 'next/navigation';
 import { MainLayout } from '@/components/layout/MainLayout';
 
+export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: 'Riwayat Versi - DocManager',
   description: 'Lihat dan pulihkan versi dokumen',
 };
 
 async function getInitialData() {
-  const supabase = createServerClient();
+  const supabase = await createServerClient();
   
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return null;
@@ -25,7 +26,7 @@ async function getInitialData() {
 
   const { data: documents } = await supabase
     .from('documents')
-    .select('id, title, file_name, current_version, updated_at, mime_type')
+    .select('id, title, description, file_path, file_name, file_size, mime_type, extension, owner_id, folder_id, category_id, current_version, is_deleted, deleted_at, classification_status, classification_result, created_at, updated_at')
     .eq('owner_id', profile.id)
     .eq('is_deleted', false)
     .order('updated_at', { ascending: false });
@@ -46,3 +47,9 @@ export default async function VersionsPage() {
     </MainLayout>
   );
 }
+
+
+
+
+
+

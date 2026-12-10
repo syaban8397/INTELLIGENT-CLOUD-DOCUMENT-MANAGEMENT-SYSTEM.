@@ -1,7 +1,10 @@
+import { Suspense } from 'react';
 import { Metadata } from 'next';
 import { createServerClient } from '@/lib/supabase/server';
 import { DocumentsClient } from './DocumentsClient';
 import { redirect } from 'next/navigation';
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: 'Dokumen Saya - DocManager',
@@ -9,7 +12,7 @@ export const metadata: Metadata = {
 };
 
 async function getInitialData() {
-  const supabase = createServerClient();
+  const supabase = await createServerClient();
   
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return null;
@@ -34,8 +37,8 @@ async function getInitialData() {
       .from('documents')
       .select(`
         *,
-        categories (id, name, color),
-        folders (id, name),
+        category:categories (id, name, color),
+        folder:folders (id, name),
         profiles!documents_owner_id_fkey (id, full_name)
       `, { count: 'exact' })
       .eq('owner_id', profile.id)
@@ -44,12 +47,12 @@ async function getInitialData() {
       .range(0, pageSize - 1),
     supabase
       .from('folders')
-      .select('id, name, parent_id')
+      .select('id, name, parent_id, owner_id, created_at, updated_at')
       .eq('owner_id', profile.id)
       .order('name'),
     supabase
       .from('categories')
-      .select('id, name, color')
+      .select('id, name, description, color, created_at, updated_at')
       .order('name'),
   ]);
 
@@ -60,6 +63,7 @@ async function getInitialData() {
     total: count || 0,
     page,
     pageSize,
+    owner_id: profile.id,
   };
 }
 
@@ -70,5 +74,14 @@ export default async function DocumentsPage() {
     redirect('/login');
   }
 
-  return <DocumentsClient initialData={data} />;
+  return (
+    <Suspense fallback={<div className="p-8 text-center text-gray-500">Memuat...</div>}>
+      <DocumentsClient initialData={data} scope="mine" ownerId={data.owner_id} />
+    </Suspense>
+  );
 }
+
+
+
+
+
