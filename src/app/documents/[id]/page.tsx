@@ -2,6 +2,7 @@ import { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
 import { createServerClient } from '@/lib/supabase/server';
 import { DocumentDetailClient } from './DocumentDetailClient';
+import { MainLayout } from '@/components/layout/MainLayout';
 
 export const dynamic = 'force-dynamic';
 
@@ -95,7 +96,8 @@ export default async function DocumentDetailPage({ params }: PageProps) {
   ]);
 
   return (
-    <DocumentDetailClient
+    <MainLayout pageTitle="Detail Dokumen">
+      <DocumentDetailClient
       document={document}
       previewUrl={previewUrl}
       categories={categories || []}
@@ -104,6 +106,7 @@ export default async function DocumentDetailPage({ params }: PageProps) {
       isOwner={isOwner}
       canEdit={canEdit}
       sharedPermission={sharedPermission}
-    />
+      />
+    </MainLayout>
   );
 }

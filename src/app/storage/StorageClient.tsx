@@ -1,15 +1,25 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
+import dynamic from 'next/dynamic';
 import { createClient } from '@/lib/supabase/client';
 import { Document } from '@/types';
 import { FileText, HardDrive, Layers, Tags } from 'lucide-react';
 import { formatFileSize, cn } from '@/lib/utils';
 import { FileIcon } from '@/components/ui/FileIcon';
-import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-  PieChart, Pie, Cell
-} from 'recharts';
+
+// Recharts dimuat malas agar halaman storage tampil cepat (bundle grafik besar).
+const chartFallback = () => <div className="h-72 animate-pulse rounded-lg bg-stone-100" />;
+const BarChart = dynamic(() => import('recharts').then((m) => m.BarChart), { ssr: false, loading: chartFallback });
+const Bar = dynamic(() => import('recharts').then((m) => m.Bar), { ssr: false, loading: chartFallback });
+const XAxis = dynamic(() => import('recharts').then((m) => m.XAxis), { ssr: false, loading: chartFallback });
+const YAxis = dynamic(() => import('recharts').then((m) => m.YAxis), { ssr: false, loading: chartFallback });
+const CartesianGrid = dynamic(() => import('recharts').then((m) => m.CartesianGrid), { ssr: false, loading: chartFallback });
+const Tooltip = dynamic(() => import('recharts').then((m) => m.Tooltip), { ssr: false, loading: chartFallback });
+const ResponsiveContainer = dynamic(() => import('recharts').then((m) => m.ResponsiveContainer), { ssr: false, loading: chartFallback });
+const PieChart = dynamic(() => import('recharts').then((m) => m.PieChart), { ssr: false, loading: chartFallback });
+const Pie = dynamic(() => import('recharts').then((m) => m.Pie), { ssr: false, loading: chartFallback });
+const Cell = dynamic(() => import('recharts').then((m) => m.Cell), { ssr: false, loading: chartFallback });
 
 interface StoragePageProps {
   initialData?: {
@@ -47,15 +57,16 @@ export function StorageClient({ initialData }: StoragePageProps) {
 
   const supabase = createClient();
 
-  const fetchStats = async () => {
+  const fetchStats = useCallback(async () => {
     setLoading(true);
     try {
       const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
       const { data: profile } = await supabase
         .from('profiles')
         .select('id, role')
-        .eq('user_id', user?.id)
-        .single();
+        .eq('user_id', user.id)
+        .maybeSingle();
 
       if (!profile) return;
 
@@ -86,7 +97,8 @@ export function StorageClient({ initialData }: StoragePageProps) {
           byFormat[fmt].size += doc.file_size || 0;
 
           // By category
-          const category = (doc as any).category as { name: string; color: string } | null;
+          const rawCategory = doc.category as unknown;
+          const category = (Array.isArray(rawCategory) ? rawCategory[0] : rawCategory) as { name: string; color: string } | null;
           const catName = category?.name || 'Lainnya';
           const catColor = category?.color || '#6B7280';
           if (!byCategory[catName]) byCategory[catName] = { count: 0, size: 0, color: catColor };
@@ -115,13 +127,14 @@ export function StorageClient({ initialData }: StoragePageProps) {
       }
     } catch (err) {
       console.error('Error fetching storage stats:', err);
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
-  };
+  }, [supabase]);
 
   useEffect(() => {
     fetchStats();
-  }, []);
+  }, [fetchStats]);
 
   const formatData = Object.entries(stats.byFormat).map(([mime, data], i) => ({
     name: formatLabels[mime] || mime,
@@ -141,8 +154,8 @@ export function StorageClient({ initialData }: StoragePageProps) {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-gray-900">Monitoring Storage</h1>
-        <p className="text-gray-600 mt-1">Statistik penggunaan penyimpanan dokumen</p>
+        <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">Monitoring Storage</h1>
+        <p className="mt-1.5 text-sm leading-relaxed text-stone-600">Statistik penggunaan penyimpanan dokumen</p>
       </div>
 
       {/* Summary Cards */}
@@ -206,8 +219,7 @@ export function StorageClient({ initialData }: StoragePageProps) {
                   <XAxis type="number" tick={{ fill: '#64748b', fontSize: 12 }} />
                   <YAxis dataKey="name" type="category" tick={{ fill: '#64748b', fontSize: 12 }} width={80} />
                   <Tooltip
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                    formatter={(value: any) => [String(value ?? 0), 'Dokumen']}
+                    formatter={(value) => [String(Number(value ?? 0)), 'Dokumen']}
                     contentStyle={{ backgroundColor: 'white', border: '1px solid #e2e8f0', borderRadius: '8px' }}
                   />
                   <Bar dataKey="count" radius={[0, 4, 4, 0]}>
@@ -247,8 +259,7 @@ export function StorageClient({ initialData }: StoragePageProps) {
                     ))}
                   </Pie>
                   <Tooltip
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                    formatter={(value: any) => [formatFileSize(value ?? 0), 'Storage']}
+                    formatter={(value) => [formatFileSize(Number(value ?? 0)), 'Storage']}
                     contentStyle={{ backgroundColor: 'white', border: '1px solid #e2e8f0', borderRadius: '8px' }}
                   />
                 </PieChart>
@@ -272,10 +283,9 @@ export function StorageClient({ initialData }: StoragePageProps) {
                 <YAxis tick={{ fill: '#64748b', fontSize: 12 }} />
                 <YAxis yAxisId="right" orientation="right" tick={{ fill: '#64748b', fontSize: 12 }} />
                 <Tooltip
-                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                  formatter={(value: any, name: any) => [
-                    name === 'count' ? String(value ?? 0) : formatFileSize(value ?? 0),
-                    name === 'count' ? 'Dokumen' : 'Storage'
+                  formatter={(value, name) => [
+                    name === 'Jumlah Dokumen' ? String(Number(value ?? 0)) : formatFileSize(Number(value ?? 0)),
+                    name === 'Jumlah Dokumen' ? 'Dokumen' : 'Storage'
                   ]}
                   contentStyle={{ backgroundColor: 'white', border: '1px solid #e2e8f0', borderRadius: '8px' }}
                 />
@@ -293,21 +303,21 @@ export function StorageClient({ initialData }: StoragePageProps) {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Format Details */}
         <div className="card">
-          <div className="p-4 border-b border-gray-200">
+          <div className="p-4 border-b border-stone-200">
             <h3 className="font-semibold text-gray-900">Detail per Format</h3>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full">
-              <thead className="bg-gray-50 border-b border-gray-200">
+              <thead className="border-b border-stone-200 bg-stone-50/70">
                 <tr>
                   <th className="px-4 py-2 text-left text-xs font-medium text-gray-500">Format</th>
                   <th className="px-4 py-2 text-right text-xs font-medium text-gray-500">Jumlah</th>
                   <th className="px-4 py-2 text-right text-xs font-medium text-gray-500">Total Ukuran</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100">
+              <tbody className="divide-y divide-stone-100">
                 {formatData.map(item => (
-                  <tr key={item.name} className="hover:bg-gray-50">
+                  <tr key={item.name} className="hover:bg-stone-50/70">
                     <td className="px-4 py-3">
                       <span className="flex items-center gap-2">
                         <FileIcon mimeType={item.mime} size="sm" />
@@ -325,21 +335,21 @@ export function StorageClient({ initialData }: StoragePageProps) {
 
         {/* Category Details */}
         <div className="card">
-          <div className="p-4 border-b border-gray-200">
+          <div className="p-4 border-b border-stone-200">
             <h3 className="font-semibold text-gray-900">Detail per Kategori</h3>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full">
-              <thead className="bg-gray-50 border-b border-gray-200">
+              <thead className="border-b border-stone-200 bg-stone-50/70">
                 <tr>
                   <th className="px-4 py-2 text-left text-xs font-medium text-gray-500">Kategori</th>
                   <th className="px-4 py-2 text-right text-xs font-medium text-gray-500">Jumlah</th>
                   <th className="px-4 py-2 text-right text-xs font-medium text-gray-500">Total Ukuran</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100">
+              <tbody className="divide-y divide-stone-100">
                 {categoryData.map(item => (
-                  <tr key={item.name} className="hover:bg-gray-50">
+                  <tr key={item.name} className="hover:bg-stone-50/70">
                     <td className="px-4 py-3">
                       <span className="flex items-center gap-2">
                         <span className="w-3 h-3 rounded-full" style={{ backgroundColor: item.color }} />

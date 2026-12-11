@@ -1,9 +1,10 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { SharedDocument, Document } from '@/types';
 import { Unlink, CheckCircle2, AlertCircle } from 'lucide-react';
+import { useFeedback } from '@/components/ui/Feedback';
 import { formatRelativeTime, formatFileSize, cn } from '@/lib/utils';
 import { FileIcon } from '@/components/ui/FileIcon';
 
@@ -15,6 +16,7 @@ interface SharedPageProps {
 }
 
 export function SharedClient({ initialData }: SharedPageProps) {
+  const { askConfirm } = useFeedback();
   const [sharedReceived, setSharedReceived] = useState<SharedDocument[]>(initialData?.sharedReceived || []);
   const [sharedSent, setSharedSent] = useState<SharedDocument[]>(initialData?.sharedSent || []);
   const [loading, setLoading] = useState(false);
@@ -23,18 +25,18 @@ export function SharedClient({ initialData }: SharedPageProps) {
 
   const supabase = createClient();
 
-  const fetchShared = async () => {
+  const fetchShared = useCallback(async () => {
     setLoading(true);
     const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return;
+    if (!user) { setLoading(false); return; }
 
     const { data: profile } = await supabase
       .from('profiles')
       .select('id')
       .eq('user_id', user.id)
-      .single();
+      .maybeSingle();
 
-    if (!profile) return;
+    if (!profile) { setLoading(false); return; }
 
     const [received, sent] = await Promise.all([
       supabase
@@ -67,14 +69,20 @@ export function SharedClient({ initialData }: SharedPageProps) {
     setSharedReceived(received.data || []);
     setSharedSent(sent.data || []);
     setLoading(false);
-  };
+  }, [supabase]);
 
   useEffect(() => {
     fetchShared();
-  }, []);
+  }, [fetchShared]);
 
   const handleRevoke = async (share: SharedDocument) => {
-    if (!confirm('Cabut akses berbagi ini?')) return;
+    const ok = await askConfirm({
+      title: 'Cabut Akses Berbagi',
+      message: 'Cabut akses berbagi dokumen ini? Penerima tidak lagi dapat membuka dokumen tersebut.',
+      confirmLabel: 'Cabut Akses',
+      danger: true,
+    });
+    if (!ok) return;
 
     try {
       const { error } = await supabase
@@ -83,6 +91,18 @@ export function SharedClient({ initialData }: SharedPageProps) {
         .eq('id', share.id);
 
       if (error) throw error;
+
+      // Akses RLS penerima berasal dari document_permissions, jadi baris
+      // permission wajib ikut dihapus agar akses benar-benar terputus
+      // (termasuk signed URL Storage). Kegagalan di tahap ini tetap aman
+      // karena has_doc_access() di database menghormati revoked_at.
+      const { error: permError } = await supabase
+        .from('document_permissions')
+        .delete()
+        .eq('document_id', share.document_id)
+        .eq('user_id', share.shared_with);
+
+      if (permError) throw permError;
       setNotice({ type: 'success', text: 'Akses berbagi berhasil dicabut' });
       fetchShared();
     } catch (err) {
@@ -100,9 +120,9 @@ export function SharedClient({ initialData }: SharedPageProps) {
     }
 
     return (
-      <div className="divide-y divide-gray-100">
+      <div className="divide-y divide-stone-100">
         {shares.map(share => (
-          <div key={share.id} className="p-4 hover:bg-gray-50 flex items-center gap-4">
+          <div key={share.id} className="p-4 hover:bg-stone-50/70 flex items-center gap-4">
             {share.document && (
               <FileIcon mimeType={share.document.mime_type} size="lg" />
             )}
@@ -159,11 +179,11 @@ export function SharedClient({ initialData }: SharedPageProps) {
         </div>
       )}
       <div>
-        <h1 className="text-2xl font-bold text-gray-900">Dokumen Dibagikan</h1>
-        <p className="text-gray-600 mt-1">Kelola dokumen yang dibagikan kepada Anda dan yang Anda bagikan</p>
+        <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">Dokumen Dibagikan</h1>
+        <p className="mt-1.5 text-sm leading-relaxed text-stone-600">Kelola dokumen yang dibagikan kepada Anda dan yang Anda bagikan</p>
       </div>
 
-      <div className="border-b border-gray-200">
+      <div className="border-b border-stone-200">
         <nav className="flex gap-8" aria-label="Tabs">
           <button
             onClick={() => setActiveTab('received')}
@@ -183,7 +203,7 @@ export function SharedClient({ initialData }: SharedPageProps) {
       <div className="card">
         {loading ? (
           <div className="p-8 text-center">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mx-auto"></div>
+            <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-stone-200 border-t-primary-600"></div>
           </div>
         ) : (
           <div className="p-4">

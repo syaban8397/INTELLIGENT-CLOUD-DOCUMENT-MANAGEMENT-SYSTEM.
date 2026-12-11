@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
@@ -8,6 +8,7 @@ import { Document, Folder, Category } from '@/types';
 import { Download, Trash2, Plus, X, Search, Upload } from 'lucide-react';
 import { formatFileSize, formatRelativeTime, validateFile, generateStoragePath } from '@/lib/utils';
 import { FileIcon } from '@/components/ui/FileIcon';
+import { useFeedback } from '@/components/ui/Feedback';
 import { cn } from '@/lib/utils';
 
 interface DocumentsPageProps {
@@ -25,6 +26,7 @@ interface DocumentsPageProps {
 
 export function DocumentsClient({ initialData, scope = 'all', ownerId }: DocumentsPageProps) {
   const searchParams = useSearchParams();
+  const { notify, askConfirm } = useFeedback();
   const [documents, setDocuments] = useState<Document[]>(initialData?.documents || []);
   const [folders, setFolders] = useState<Folder[]>(initialData?.folders || []);
   const [categories, setCategories] = useState<Category[]>(initialData?.categories || []);
@@ -58,10 +60,21 @@ export function DocumentsClient({ initialData, scope = 'all', ownerId }: Documen
     sort_order: 'desc',
   });
   const [error, setError] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState(filters.query);
+  const [debouncedOwnerQuery, setDebouncedOwnerQuery] = useState('');
 
   const supabase = createClient();
 
-  const fetchDocuments = async () => {
+  // Debounce pencarian teks agar tidak mengirim query setiap ketikan.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedQuery(filters.query);
+      setDebouncedOwnerQuery(filters.owner_query);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [filters.query, filters.owner_query]);
+
+  const fetchDocuments = useCallback(async () => {
     setLoading(true);
     setError('');
 
@@ -80,8 +93,8 @@ export function DocumentsClient({ initialData, scope = 'all', ownerId }: Documen
     if (scope === 'mine' && ownerId) {
       query = query.eq('owner_id', ownerId);
     }
-    if (filters.query) {
-      query = query.ilike('title', `%${filters.query}%`);
+    if (debouncedQuery) {
+      query = query.ilike('title', `%${debouncedQuery}%`);
     }
     if (filters.category_id) {
       query = query.eq('category_id', filters.category_id);
@@ -100,11 +113,11 @@ export function DocumentsClient({ initialData, scope = 'all', ownerId }: Documen
     if (filters.date_to) {
       query = query.lte('created_at', `${filters.date_to}T23:59:59`);
     }
-    if (filters.owner_query) {
+    if (debouncedOwnerQuery) {
       const { data: matchedProfiles } = await supabase
         .from('profiles')
         .select('id')
-        .ilike('full_name', `%${filters.owner_query}%`);
+        .ilike('full_name', `%${debouncedOwnerQuery}%`);
       const ownerIds = (matchedProfiles || []).map(p => p.id);
       query = query.in('owner_id', ownerIds.length > 0 ? ownerIds : ['00000000-0000-0000-0000-000000000000']);
     }
@@ -118,29 +131,29 @@ export function DocumentsClient({ initialData, scope = 'all', ownerId }: Documen
       setTotal(count || 0);
     }
     setLoading(false);
-  };
+  }, [filters, page, pageSize, scope, ownerId, supabase, debouncedQuery, debouncedOwnerQuery]);
 
-  const fetchFolders = async () => {
+  const fetchFolders = useCallback(async () => {
     const { data } = await supabase
       .from('folders')
       .select('id, name, parent_id, owner_id, created_at, updated_at')
       .order('name');
     setFolders(data || []);
-  };
+  }, [supabase]);
 
-  const fetchCategories = async () => {
+  const fetchCategories = useCallback(async () => {
     const { data } = await supabase
       .from('categories')
       .select('id, name, description, color, created_at, updated_at')
       .order('name');
     setCategories(data || []);
-  };
+  }, [supabase]);
 
   useEffect(() => {
     fetchDocuments();
     fetchFolders();
     fetchCategories();
-  }, [page, filters]);
+  }, [fetchDocuments, fetchFolders, fetchCategories]);
 
   useEffect(() => {
     const q = searchParams.get('q');
@@ -150,6 +163,18 @@ export function DocumentsClient({ initialData, scope = 'all', ownerId }: Documen
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
+
+  useEffect(() => {
+    if (!showUpload) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !uploading) {
+        setShowUpload(false);
+        setSelectedFiles([]);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [showUpload, uploading]);
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
@@ -178,6 +203,9 @@ export function DocumentsClient({ initialData, scope = 'all', ownerId }: Documen
     setUploading(true);
     setError('');
 
+    let uploadedCount = 0;
+    let failedCount = 0;
+
     for (let i = 0; i < selectedFiles.length; i++) {
       const file = selectedFiles[i];
       setUploadProgress(prev => ({ ...prev, [file.name]: 0 }));
@@ -191,13 +219,16 @@ export function DocumentsClient({ initialData, scope = 'all', ownerId }: Documen
           .from('profiles')
           .select('id')
           .eq('user_id', user.id)
-          .single();
+          .maybeSingle();
 
         if (!profile) throw new Error('Profile not found');
 
         // Generate storage path (filter 'root' berarti tanpa folder)
         const uploadFolderId = filters.folder_id && filters.folder_id !== 'root' ? filters.folder_id : null;
         const storagePath = generateStoragePath(profile.id, uploadFolderId, file.name);
+
+        const categoryId = filters.category_id || categories[0]?.id;
+        if (!categoryId) throw new Error('Kategori belum tersedia. Muat ulang halaman lalu coba lagi.');
 
         // Upload to storage
         const { error: uploadError } = await supabase.storage
@@ -211,8 +242,8 @@ export function DocumentsClient({ initialData, scope = 'all', ownerId }: Documen
 
         setUploadProgress(prev => ({ ...prev, [file.name]: 100 }));
 
-        // Create document record
-        const { error: docError } = await supabase
+        // Create document record dan ambil id dalam satu permintaan
+        const { data: newDoc, error: docError } = await supabase
           .from('documents')
           .insert({
             title: file.name.replace(/\.[^/.]+$/, ''),
@@ -223,57 +254,56 @@ export function DocumentsClient({ initialData, scope = 'all', ownerId }: Documen
             extension: file.name.split('.').pop() || '',
             owner_id: profile.id,
             folder_id: uploadFolderId,
-            category_id: filters.category_id || categories[0]?.id,
+            category_id: categoryId,
             current_version: 1,
             classification_status: 'pending',
-          });
-
-        if (docError) throw docError;
-
-        // Create initial version record
-        const { data: newDoc } = await supabase
-          .from('documents')
+          })
           .select('id')
-          .eq('file_path', storagePath)
           .single();
 
-        if (newDoc) {
-          await supabase
-            .from('document_versions')
-            .insert({
-              document_id: newDoc.id,
-              version_number: 1,
-              file_path: storagePath,
-              file_size: file.size,
-              mime_type: file.type,
-              changed_by: profile.id,
-              change_summary: 'Versi awal',
-            });
+        if (docError || !newDoc) {
+          // Hindari berkas yatim di Storage bila pencatatan gagal
+          await supabase.storage.from('documents').remove([storagePath]);
+          throw docError ?? new Error('Gagal menyimpan dokumen');
         }
+
+        // Create initial version record
+        await supabase
+          .from('document_versions')
+          .insert({
+            document_id: newDoc.id,
+            version_number: 1,
+            file_path: storagePath,
+            file_size: file.size,
+            mime_type: file.type,
+            changed_by: profile.id,
+            change_summary: 'Versi awal',
+          });
 
         // Log activity
         await supabase.rpc('log_activity', {
           p_user_id: profile.id,
           p_action: 'upload',
           p_entity_type: 'document',
-          p_entity_id: newDoc?.id,
+          p_entity_id: newDoc.id,
           p_metadata: { file_name: file.name, file_size: file.size },
         });
 
+        uploadedCount++;
+
         // Picu klasifikasi otomatis berbasis kata kunci (Edge Function)
-        if (newDoc) {
-          const { error: fnError } = await supabase.functions.invoke('document-classification', {
-            body: { documentId: newDoc.id, filePath: storagePath, mimeType: file.type },
-          });
-          if (fnError) {
-            await supabase
-              .from('documents')
-              .update({ classification_status: 'failed' })
-              .eq('id', newDoc.id);
-          }
+        const { error: fnError } = await supabase.functions.invoke('document-classification', {
+          body: { documentId: newDoc.id, filePath: storagePath, mimeType: file.type },
+        });
+        if (fnError) {
+          await supabase
+            .from('documents')
+            .update({ classification_status: 'failed' })
+            .eq('id', newDoc.id);
         }
 
       } catch (err) {
+        failedCount++;
         setError(`Gagal mengunggah ${file.name}: ${err instanceof Error ? err.message : 'Unknown error'}`);
         setUploadProgress(prev => ({ ...prev, [file.name]: -1 }));
       }
@@ -282,12 +312,20 @@ export function DocumentsClient({ initialData, scope = 'all', ownerId }: Documen
     setSelectedFiles([]);
     setShowUpload(false);
     setUploadProgress({});
+    if (uploadedCount > 0) notify(`${uploadedCount} berkas berhasil diunggah`);
+    if (failedCount > 0) notify(`${failedCount} berkas gagal diunggah`, 'error');
     fetchDocuments();
     setUploading(false);
   };
 
   const handleDelete = async (doc: Document) => {
-    if (!confirm(`Hapus "${doc.title}"?`)) return;
+    const ok = await askConfirm({
+      title: 'Hapus Dokumen',
+      message: `Hapus "${doc.title}"? Dokumen akan dihapus dari daftar Anda.`,
+      confirmLabel: 'Hapus',
+      danger: true,
+    });
+    if (!ok) return;
 
     try {
       const { error } = await supabase
@@ -303,7 +341,7 @@ export function DocumentsClient({ initialData, scope = 'all', ownerId }: Documen
         .from('profiles')
         .select('id')
         .eq('user_id', user?.id)
-        .single();
+        .maybeSingle();
 
       if (profile) {
         await supabase.rpc('log_activity', {
@@ -316,6 +354,7 @@ export function DocumentsClient({ initialData, scope = 'all', ownerId }: Documen
       }
 
       fetchDocuments();
+      notify('Dokumen berhasil dihapus');
     } catch (err) {
       setError('Gagal menghapus dokumen');
     }
@@ -328,8 +367,8 @@ export function DocumentsClient({ initialData, scope = 'all', ownerId }: Documen
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Kelola Dokumen</h1>
-          <p className="text-gray-600 mt-1">Unggah, kelola, dan cari dokumen Anda</p>
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">Kelola Dokumen</h1>
+          <p className="mt-1.5 text-sm leading-relaxed text-stone-600">Unggah, kelola, dan cari dokumen Anda</p>
         </div>
         <button
           onClick={() => setShowUpload(true)}
@@ -462,9 +501,9 @@ export function DocumentsClient({ initialData, scope = 'all', ownerId }: Documen
 
       {/* Documents Table */}
       <div className="card overflow-hidden">
-        {loading ? (
+        {loading && documents.length === 0 ? (
           <div className="p-8 text-center">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mx-auto"></div>
+            <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-stone-200 border-t-primary-600"></div>
             <p className="mt-2 text-gray-500">Memuat dokumen...</p>
           </div>
         ) : documents.length === 0 ? (
@@ -478,19 +517,19 @@ export function DocumentsClient({ initialData, scope = 'all', ownerId }: Documen
           <>
             <div className="overflow-x-auto">
               <table className="w-full">
-                <thead className="bg-gray-50 border-b border-gray-200">
+                <thead className="border-b border-stone-200 bg-stone-50/70">
                   <tr>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Dokumen</th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Kategori</th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Folder</th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Ukuran</th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Diunggah</th>
-                    <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Aksi</th>
+                    <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-stone-500">Dokumen</th>
+                    <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-stone-500">Kategori</th>
+                    <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-stone-500">Folder</th>
+                    <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-stone-500">Ukuran</th>
+                    <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-stone-500">Diunggah</th>
+                    <th className="px-4 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-stone-500">Aksi</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100">
+                <tbody className="divide-y divide-stone-100">
                   {documents.map((doc) => (
-                    <tr key={doc.id} className="hover:bg-gray-50">
+                    <tr key={doc.id} className="hover:bg-stone-50/70">
                       <td className="px-4 py-4">
                         <div className="flex items-center gap-3">
                           <FileIcon mimeType={doc.mime_type} />
@@ -542,7 +581,7 @@ export function DocumentsClient({ initialData, scope = 'all', ownerId }: Documen
 
             {/* Pagination */}
             {totalPages > 1 && (
-              <div className="px-4 py-3 border-t border-gray-200 flex items-center justify-between">
+              <div className="px-4 py-3 border-t border-stone-200 flex items-center justify-between">
                 <p className="text-sm text-gray-500">
                   Menampilkan {(page - 1) * pageSize + 1} - {Math.min(page * pageSize, total)} dari {total}
                 </p>
@@ -572,7 +611,7 @@ export function DocumentsClient({ initialData, scope = 'all', ownerId }: Documen
       {showUpload && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="bg-white rounded-xl shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
-            <div className="p-6 border-b border-gray-200 flex items-center justify-between">
+            <div className="p-6 border-b border-stone-200 flex items-center justify-between">
               <h2 className="text-xl font-semibold text-gray-900">Unggah Dokumen</h2>
               <button
                 onClick={() => { setShowUpload(false); setSelectedFiles([]); }}
@@ -631,7 +670,7 @@ export function DocumentsClient({ initialData, scope = 'all', ownerId }: Documen
                 </div>
               )}
 
-              <div className="flex justify-end gap-3 pt-4 border-t border-gray-200">
+              <div className="flex justify-end gap-3 pt-4 border-t border-stone-200">
                 <button
                   onClick={() => { setShowUpload(false); setSelectedFiles([]); }}
                   className="btn-secondary"

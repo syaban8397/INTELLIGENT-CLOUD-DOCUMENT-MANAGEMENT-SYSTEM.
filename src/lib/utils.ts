@@ -40,34 +40,6 @@ export function formatRelativeTime(dateString: string): string {
   return formatDate(dateString);
 }
 
-export function getFileExtension(mimeType: string): string {
-  const extensions: Record<string, string> = {
-    'application/pdf': '.pdf',
-    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
-    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx',
-    'application/vnd.openxmlformats-officedocument.presentationml.presentation': '.pptx',
-    'image/jpeg': '.jpg',
-    'image/jpg': '.jpg',
-    'image/png': '.png',
-    'text/plain': '.txt',
-  };
-  return extensions[mimeType] || '';
-}
-
-export function getMimeTypeFromExtension(extension: string): string {
-  const mimeTypes: Record<string, string> = {
-    '.pdf': 'application/pdf',
-    '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-    '.jpg': 'image/jpeg',
-    '.jpeg': 'image/jpeg',
-    '.png': 'image/png',
-    '.txt': 'text/plain',
-  };
-  return mimeTypes[extension.toLowerCase()] || 'application/octet-stream';
-}
-
 export function isPreviewable(mimeType: string): boolean {
   const previewableTypes = [
     'application/pdf',
@@ -108,22 +80,6 @@ export function generateStoragePath(userId: string, folderId: string | null, fil
   return `${userId}/${folderPath}${timestamp}_${sanitizedName}`;
 }
 
-export function debounce<T extends (...args: unknown[]) => unknown>(
-  func: T,
-  wait: number
-): (...args: Parameters<T>) => void {
-  let timeout: NodeJS.Timeout | null = null;
-  return (...args: Parameters<T>) => {
-    if (timeout) clearTimeout(timeout);
-    timeout = setTimeout(() => func(...args), wait);
-  };
-}
-
-export function truncate(str: string, length: number): string {
-  if (str.length <= length) return str;
-  return str.slice(0, length) + '...';
-}
-
 export function getInitials(name: string): string {
   return name
     .split(' ')
@@ -131,13 +87,4 @@ export function getInitials(name: string): string {
     .join('')
     .toUpperCase()
     .slice(0, 2);
-}
-
-export function slugify(str: string): string {
-  return str
-    .toLowerCase()
-    .trim()
-    .replace(/[^\w\s-]/g, '')
-    .replace(/[\s_-]+/g, '-')
-    .replace(/^-+|-+$/g, '');
 }

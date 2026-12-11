@@ -1,9 +1,10 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { Folder } from '@/types';
 import { Folder as FolderIcon, Pencil, Trash2, Plus, X } from 'lucide-react';
+import { useFeedback } from '@/components/ui/Feedback';
 import { cn } from '@/lib/utils';
 
 interface FoldersPageProps {
@@ -13,6 +14,7 @@ interface FoldersPageProps {
 }
 
 export function FoldersClient({ initialData }: FoldersPageProps) {
+  const { notify, askConfirm } = useFeedback();
   const [folders, setFolders] = useState<Folder[]>(initialData?.folders || []);
   const [loading, setLoading] = useState(false);
   const [showModal, setShowModal] = useState(false);
@@ -22,7 +24,7 @@ export function FoldersClient({ initialData }: FoldersPageProps) {
 
   const supabase = createClient();
 
-  const fetchFolders = async () => {
+  const fetchFolders = useCallback(async () => {
     setLoading(true);
     const { data } = await supabase
       .from('folders')
@@ -35,11 +37,11 @@ export function FoldersClient({ initialData }: FoldersPageProps) {
       .order('name');
     setFolders(data || []);
     setLoading(false);
-  };
+  }, [supabase]);
 
   useEffect(() => {
     fetchFolders();
-  }, []);
+  }, [fetchFolders]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,7 +64,7 @@ export function FoldersClient({ initialData }: FoldersPageProps) {
         .from('profiles')
         .select('id')
         .eq('user_id', user?.id)
-        .single();
+        .maybeSingle();
 
       if (!profile) throw new Error('Profile not found');
 
@@ -85,6 +87,7 @@ export function FoldersClient({ initialData }: FoldersPageProps) {
         if (error) throw error;
       }
 
+      notify(editingFolder ? 'Folder berhasil diperbarui' : 'Folder berhasil dibuat');
       setShowModal(false);
       setEditingFolder(null);
       setFormData({ name: '', parent_id: '' });
@@ -101,7 +104,13 @@ export function FoldersClient({ initialData }: FoldersPageProps) {
   };
 
   const handleDelete = async (folder: Folder) => {
-    if (!confirm(`Hapus folder "${folder.name}"? Dokumen di dalamnya akan dipindahkan ke root.`)) return;
+    const ok = await askConfirm({
+      title: 'Hapus Folder',
+      message: `Hapus folder "${folder.name}"? Dokumen di dalamnya akan dipindahkan ke root, dan subfolder dipindahkan ke parent folder ini.`,
+      confirmLabel: 'Hapus Folder',
+      danger: true,
+    });
+    if (!ok) return;
 
     try {
       // Pindahkan submenu ke parent folder ini dan dokumen ke root terlebih dahulu
@@ -123,11 +132,25 @@ export function FoldersClient({ initialData }: FoldersPageProps) {
         .eq('id', folder.id);
 
       if (error) throw error;
+      notify('Folder berhasil dihapus');
       fetchFolders();
     } catch (err) {
       setError('Gagal menghapus folder');
     }
   };
+
+  useEffect(() => {
+    if (!showModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowModal(false);
+        setEditingFolder(null);
+        setFormData({ name: '', parent_id: '' });
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [showModal]);
 
   const openCreateModal = () => {
     setEditingFolder(null);
@@ -175,8 +198,8 @@ export function FoldersClient({ initialData }: FoldersPageProps) {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Manajemen Folder</h1>
-          <p className="text-gray-600 mt-1">Kelola struktur folder dokumen Anda</p>
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">Manajemen Folder</h1>
+          <p className="mt-1.5 text-sm leading-relaxed text-stone-600">Kelola struktur folder dokumen Anda</p>
         </div>
         <button onClick={openCreateModal} className="btn-primary">
           <Plus className="h-4 w-4" /> Buat Folder
@@ -186,7 +209,7 @@ export function FoldersClient({ initialData }: FoldersPageProps) {
       <div className="card">
         {loading ? (
           <div className="p-8 text-center">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mx-auto"></div>
+            <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-stone-200 border-t-primary-600"></div>
           </div>
         ) : folders.length === 0 ? (
           <div className="p-8 text-center">
@@ -206,7 +229,7 @@ export function FoldersClient({ initialData }: FoldersPageProps) {
       {showModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md">
-            <div className="p-6 border-b border-gray-200 flex items-center justify-between">
+            <div className="p-6 border-b border-stone-200 flex items-center justify-between">
               <h2 className="text-xl font-semibold text-gray-900">
                 {editingFolder ? 'Edit Folder' : 'Buat Folder Baru'}
               </h2>
@@ -251,7 +274,7 @@ export function FoldersClient({ initialData }: FoldersPageProps) {
                   ))}
                 </select>
               </div>
-              <div className="flex justify-end gap-3 pt-4 border-t border-gray-200">
+              <div className="flex justify-end gap-3 pt-4 border-t border-stone-200">
                 <button
                   type="button"
                   onClick={() => { setShowModal(false); setEditingFolder(null); setFormData({ name: '', parent_id: '' }); }}

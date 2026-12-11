@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -19,7 +19,7 @@ import {
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/context/AuthContext';
 import { Document, Category, Folder, Profile } from '@/types';
-import { formatFileSize, formatRelativeTime, formatDate, validateFile, cn } from '@/lib/utils';
+import { formatFileSize, formatRelativeTime, formatDate, validateFile, generateStoragePath, cn } from '@/lib/utils';
 import { FileIcon } from '@/components/ui/FileIcon';
 
 interface DocumentDetailClientProps {
@@ -180,9 +180,8 @@ export function DocumentDetailClient({
 
       const nextVersion = Math.max(doc.current_version, latest?.version_number ?? 0) + 1;
       const mime = newVersionFile.type || doc.mime_type;
-      const newPath = /_v\d+\./.test(doc.file_path)
-        ? doc.file_path.replace(/_v\d+\./, `_v${nextVersion}.`)
-        : doc.file_path.replace(/(\.[^/.]+)$/, `_v${nextVersion}$1`);
+      // Path unik (timestamp) agar tidak menimpa berkas versi mana pun.
+      const newPath = generateStoragePath(profile.id, doc.folder_id, newVersionFile.name);
 
       const { error: uploadError } = await supabase.storage
         .from('documents')
@@ -198,7 +197,11 @@ export function DocumentDetailClient({
         changed_by: profile.id,
         change_summary: versionSummary.trim() || `Versi ${nextVersion}`,
       });
-      if (insertError) throw insertError;
+      if (insertError) {
+        // Bersihkan berkas yang sudah terunggah bila pencatatan versi gagal.
+        await supabase.storage.from('documents').remove([newPath]);
+        throw insertError;
+      }
 
       const ext = newVersionFile.name.split('.').pop() || doc.extension;
       const { error: updateError } = await supabase
@@ -364,6 +367,15 @@ export function DocumentDetailClient({
     showNotice(ok ? 'success' : 'error', ok ? 'Klasifikasi selesai diproses' : 'Klasifikasi gagal diproses, status diperbarui menjadi gagal');
   };
 
+  useEffect(() => {
+    if (!showShare) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !sharing) setShowShare(false);
+    };
+    window.document.addEventListener('keydown', onKeyDown);
+    return () => window.document.removeEventListener('keydown', onKeyDown);
+  }, [showShare, sharing]);
+
   const isPreviewable =
     previewUrl &&
     (doc.mime_type === 'application/pdf' ||
@@ -450,7 +462,7 @@ export function DocumentDetailClient({
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
-          <div className="card-3d p-4 sm:p-6">
+          <div className="card p-4 sm:p-6">
             <h2 className="mb-4 flex items-center gap-2 text-lg font-semibold text-gray-900">
               <Eye className="h-5 w-5 text-primary-600" /> Pratinjau
             </h2>

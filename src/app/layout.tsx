@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { Inter, Fraunces } from 'next/font/google';
 import './globals.css';
 import { AuthProvider } from '@/context/AuthContext';
+import { FeedbackProvider } from '@/components/ui/Feedback';
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
 const fraunces = Fraunces({
@@ -24,7 +25,7 @@ export default function RootLayout({
     <html lang="id" className={`${inter.variable} ${fraunces.variable}`} suppressHydrationWarning>
       <body className="font-sans antialiased" suppressHydrationWarning>
         <AuthProvider>
-          {children}
+          <FeedbackProvider>{children}</FeedbackProvider>
         </AuthProvider>
       </body>
     </html>

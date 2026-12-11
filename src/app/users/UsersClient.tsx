@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { Profile } from '@/types';
 import { Search, Info, Power } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { useFeedback } from '@/components/ui/Feedback';
 import { cn, formatRelativeTime } from '@/lib/utils';
 
 interface UsersPageProps {
@@ -18,17 +19,19 @@ interface UsersPageProps {
 
 export function UsersClient({ initialData }: UsersPageProps) {
   const { profile: currentProfile } = useAuth();
+  const { notify, askConfirm } = useFeedback();
   const [users, setUsers] = useState<Profile[]>(initialData?.users || []);
   const [total, setTotal] = useState(initialData?.total || 0);
   const [page, setPage] = useState(initialData?.page || 1);
   const [pageSize] = useState(initialData?.pageSize || 20);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [error, setError] = useState('');
 
   const supabase = createClient();
 
-  const fetchUsers = async () => {
+  const fetchUsers = useCallback(async () => {
     setLoading(true);
     setError('');
 
@@ -38,8 +41,8 @@ export function UsersClient({ initialData }: UsersPageProps) {
       .order('created_at', { ascending: false })
       .range((page - 1) * pageSize, page * pageSize - 1);
 
-    if (search) {
-      query = query.ilike('full_name', `%${search}%`);
+    if (debouncedSearch) {
+      query = query.ilike('full_name', `%${debouncedSearch}%`);
     }
 
     const { data, error, count } = await query;
@@ -51,18 +54,28 @@ export function UsersClient({ initialData }: UsersPageProps) {
       setTotal(count || 0);
     }
     setLoading(false);
-  };
+  }, [page, pageSize, debouncedSearch, supabase]);
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search), 300);
+    return () => clearTimeout(t);
+  }, [search]);
 
   useEffect(() => {
     fetchUsers();
-  }, [page, search]);
+  }, [fetchUsers]);
 
   const handleRoleChange = async (user: Profile, newRole: 'admin' | 'user') => {
     if (currentProfile && user.id === currentProfile.id) {
       setError('Anda tidak dapat mengubah peran akun sendiri');
       return;
     }
-    if (!confirm(`Ubah peran ${user.full_name || 'user'} menjadi ${newRole}?`)) return;
+    const ok = await askConfirm({
+      title: 'Ubah Peran Pengguna',
+      message: `Ubah peran ${user.full_name || 'user'} menjadi ${newRole === 'admin' ? 'Administrator' : 'Pengguna'}?`,
+      confirmLabel: 'Ubah Peran',
+    });
+    if (!ok) return;
 
     try {
       const { error } = await supabase
@@ -78,7 +91,7 @@ export function UsersClient({ initialData }: UsersPageProps) {
         .from('profiles')
         .select('id')
         .eq('user_id', currentUser?.id)
-        .single();
+        .maybeSingle();
 
       if (currentProfile) {
         await supabase.rpc('log_activity', {
@@ -90,6 +103,7 @@ export function UsersClient({ initialData }: UsersPageProps) {
         });
       }
 
+      notify('Peran pengguna berhasil diubah');
       fetchUsers();
     } catch (err) {
       setError('Gagal mengubah peran');
@@ -103,7 +117,13 @@ export function UsersClient({ initialData }: UsersPageProps) {
     }
 
     const nextActive = user.is_active === false;
-    if (!confirm(`${nextActive ? 'Aktifkan' : 'Nonaktifkan'} pengguna ${user.full_name || 'ini'}?`)) return;
+    const ok = await askConfirm({
+      title: nextActive ? 'Aktifkan Pengguna' : 'Nonaktifkan Pengguna',
+      message: `${nextActive ? 'Aktifkan' : 'Nonaktifkan'} pengguna ${user.full_name || 'ini'}?${nextActive ? '' : ' Pengguna tidak akan dapat masuk selama nonaktif.'}`,
+      confirmLabel: nextActive ? 'Aktifkan' : 'Nonaktifkan',
+      danger: !nextActive,
+    });
+    if (!ok) return;
 
     const { error } = await supabase
       .from('profiles')
@@ -117,6 +137,7 @@ export function UsersClient({ initialData }: UsersPageProps) {
       return;
     }
 
+    notify(`Pengguna berhasil ${nextActive ? 'diaktifkan' : 'dinonaktifkan'}`);
     fetchUsers();
   };
 
@@ -132,8 +153,8 @@ export function UsersClient({ initialData }: UsersPageProps) {
       )}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Manajemen Pengguna</h1>
-          <p className="text-gray-600 mt-1">Kelola pengguna dan hak akses (hanya Administrator)</p>
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">Manajemen Pengguna</h1>
+          <p className="mt-1.5 text-sm leading-relaxed text-stone-600">Kelola pengguna dan hak akses (hanya Administrator)</p>
         </div>
       </div>
 
@@ -159,9 +180,9 @@ export function UsersClient({ initialData }: UsersPageProps) {
 
       {/* Users Table */}
       <div className="card overflow-hidden">
-        {loading ? (
+        {loading && users.length === 0 ? (
           <div className="p-8 text-center">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mx-auto"></div>
+            <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-stone-200 border-t-primary-600"></div>
           </div>
         ) : users.length === 0 ? (
           <div className="p-8 text-center text-gray-500">
@@ -171,18 +192,18 @@ export function UsersClient({ initialData }: UsersPageProps) {
           <>
             <div className="overflow-x-auto">
               <table className="w-full">
-                <thead className="bg-gray-50 border-b border-gray-200">
+                <thead className="border-b border-stone-200 bg-stone-50/70">
                   <tr>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Pengguna</th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Email</th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Peran</th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Terdaftar</th>
-                    <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Aksi</th>
+                    <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-stone-500">Pengguna</th>
+                    <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-stone-500">Email</th>
+                    <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-stone-500">Peran</th>
+                    <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-stone-500">Terdaftar</th>
+                    <th className="px-4 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-stone-500">Aksi</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100">
+                <tbody className="divide-y divide-stone-100">
                   {users.map((user) => (
-                    <tr key={user.id} className="hover:bg-gray-50">
+                    <tr key={user.id} className="hover:bg-stone-50/70">
                       <td className="px-4 py-4">
                         <div className="flex items-center gap-3">
                           <div className="w-10 h-10 rounded-full bg-primary-100 flex items-center justify-center text-primary-700 font-medium">
@@ -233,7 +254,7 @@ export function UsersClient({ initialData }: UsersPageProps) {
 
             {/* Pagination */}
             {totalPages > 1 && (
-              <div className="px-4 py-3 border-t border-gray-200 flex items-center justify-between">
+              <div className="px-4 py-3 border-t border-stone-200 flex items-center justify-between">
                 <p className="text-sm text-gray-500">
                   Menampilkan {(page - 1) * pageSize + 1} - {Math.min(page * pageSize, total)} dari {total}
                 </p>

@@ -41,32 +41,6 @@ body {
   .skeleton {
     @apply bg-gray-200 rounded animate-pulse;
   }
-  .perspective-1000 {
-    perspective: 1000px;
-  }
-  .preserve-3d {
-    transform-style: preserve-3d;
-  }
-  .card-3d {
-    @apply overflow-hidden rounded-2xl border border-stone-200/80 bg-white text-gray-900;
-    perspective: 900px;
-    transform-style: preserve-3d;
-    transform: perspective(1100px) rotateX(1.5deg);
-    box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05), 0 20px 44px -22px rgba(16, 24, 40, 0.28);
-    transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.4s ease;
-  }
-  .card-3d:hover {
-    transform: perspective(1100px) rotateX(0deg) rotateY(0deg) translateY(-3px);
-    box-shadow: 0 2px 4px rgba(16, 24, 40, 0.06), 0 28px 56px -24px rgba(16, 24, 40, 0.32);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .card-3d {
-      transform: none;
-    }
-    .card-3d:hover {
-      transform: none;
-    }
-  }
 }
 
 @keyframes fade-in {

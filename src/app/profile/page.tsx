@@ -20,7 +20,7 @@ async function getProfile() {
     .from('profiles')
     .select('*')
     .eq('user_id', user.id)
-    .single();
+    .maybeSingle();
 
   return profile;
 }

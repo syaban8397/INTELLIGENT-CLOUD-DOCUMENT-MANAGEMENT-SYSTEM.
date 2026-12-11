@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { User, Session } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/client';
@@ -29,7 +29,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const supabase = createClient();
 
-  const fetchProfile = async (userId: string) => {
+  const fetchProfile = useCallback(async (userId: string) => {
     const { data, error } = await supabase
       .from('profiles')
       .select('*')
@@ -41,41 +41,45 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return null;
     }
     return data;
-  };
+  }, [supabase]);
 
-  const refreshProfile = async () => {
+  const refreshProfile = useCallback(async () => {
     const { data: { user: currentUser } } = await supabase.auth.getUser();
     if (currentUser) {
       const profileData = await fetchProfile(currentUser.id);
       setProfile(profileData);
     }
-  };
+  }, [fetchProfile, supabase]);
 
   useEffect(() => {
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       setSession(session);
       setUser(session?.user ?? null);
-      
-      if (session?.user) {
-        const profileData = await fetchProfile(session.user.id);
-        if (profileData && profileData.is_active === false) {
-          await supabase.auth.signOut();
-          setSession(null);
-          setUser(null);
-          setProfile(null);
-          router.push('/login');
-          router.refresh();
+
+      // Tunda pekerjaan async keluar dari callback auth: memanggil API
+      // Supabase lain dari dalam callback dapat deadlock pada auth lock.
+      setTimeout(async () => {
+        if (session?.user) {
+          const profileData = await fetchProfile(session.user.id);
+          if (profileData && profileData.is_active === false) {
+            await supabase.auth.signOut();
+            setSession(null);
+            setUser(null);
+            setProfile(null);
+            router.push('/login');
+            router.refresh();
+          } else {
+            setProfile(profileData);
+          }
         } else {
-          setProfile(profileData);
+          setProfile(null);
         }
-      } else {
-        setProfile(null);
-      }
-      setLoading(false);
+        setLoading(false);
+      }, 0);
     });
 
     return () => subscription.unsubscribe();
-  }, []);
+  }, [fetchProfile, router, supabase]);
 
   const signIn = async (email: string, password: string) => {
     const { error } = await supabase.auth.signInWithPassword({ email, password });
@@ -104,10 +108,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const updateProfile = async (data: Partial<Profile>) => {
     if (!user) return { error: new Error('Not authenticated') };
-    
+
+    // Whitelist: pengguna tidak boleh mengubah kolom sensitif (role, is_active, dsb.)
+    // melalui jalur ini — kolom tersebut hanya dapat diubah admin dari halaman Manajemen User.
+    const allowed: Partial<Profile> = {};
+    if (data.full_name !== undefined) allowed.full_name = data.full_name;
+    if (data.avatar_url !== undefined) allowed.avatar_url = data.avatar_url;
+
     const { error } = await supabase
       .from('profiles')
-      .update(data)
+      .update(allowed)
       .eq('user_id', user.id);
     
     if (!error) {

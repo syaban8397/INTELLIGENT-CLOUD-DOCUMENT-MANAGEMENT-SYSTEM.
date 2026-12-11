@@ -64,12 +64,12 @@ export function SettingsClient() {
   return (
     <div className="max-w-3xl mx-auto space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-gray-900">Pengaturan</h1>
-        <p className="text-gray-600 mt-1">Kelola preferensi aplikasi Anda</p>
+        <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">Pengaturan</h1>
+        <p className="mt-1.5 text-sm leading-relaxed text-stone-600">Kelola preferensi aplikasi Anda</p>
       </div>
 
       {/* Tabs */}
-      <div className="border-b border-gray-200">
+      <div className="border-b border-stone-200">
         <nav className="flex gap-8" aria-label="Settings tabs">
           <button
             onClick={() => setActiveTab('general')}
@@ -154,7 +154,7 @@ export function SettingsClient() {
             </div>
           </div>
 
-          <div className="pt-4 border-t border-gray-200">
+          <div className="pt-4 border-t border-stone-200">
             <p className="text-sm text-gray-500">
               Peran Anda: <span className="font-medium capitalize">{profile?.role || 'user'}</span>
             </p>

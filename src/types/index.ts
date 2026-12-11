@@ -97,6 +97,7 @@ export interface SharedDocument {
   expires_at: string | null;
   revoked_at: string | null;
   created_at: string;
+  updated_at?: string;
   document?: Document;
   shared_by_profile?: Profile;
   shared_with_profile?: Profile;

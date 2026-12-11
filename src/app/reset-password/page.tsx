@@ -96,7 +96,7 @@ export default function ResetPasswordPage() {
           </p>
         </div>
 
-        <div className="card-3d p-6 sm:p-8">
+        <div className="card p-6 sm:p-8">
           {notice && (
             <div
               role={notice.type === 'error' ? 'alert' : 'status'}

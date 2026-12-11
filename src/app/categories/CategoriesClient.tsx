@@ -1,18 +1,21 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { Category } from '@/types';
 import { Pencil, Trash2, Plus, X, Check } from 'lucide-react';
+import { useFeedback } from '@/components/ui/Feedback';
 import { cn } from '@/lib/utils';
 
 interface CategoriesPageProps {
   initialData?: {
     categories: Category[];
   };
+  isAdmin?: boolean;
 }
 
-export function CategoriesClient({ initialData }: CategoriesPageProps) {
+export function CategoriesClient({ initialData, isAdmin = false }: CategoriesPageProps) {
+  const { notify, askConfirm } = useFeedback();
   const [categories, setCategories] = useState<Category[]>(initialData?.categories || []);
   const [loading, setLoading] = useState(false);
   const [showModal, setShowModal] = useState(false);
@@ -23,7 +26,7 @@ export function CategoriesClient({ initialData }: CategoriesPageProps) {
   const supabase = createClient();
   const COLORS = ['#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#6B7280', '#EC4899', '#06B6D4'];
 
-  const fetchCategories = async () => {
+  const fetchCategories = useCallback(async () => {
     setLoading(true);
     const { data } = await supabase
       .from('categories')
@@ -34,11 +37,11 @@ export function CategoriesClient({ initialData }: CategoriesPageProps) {
       .order('name');
     setCategories(data || []);
     setLoading(false);
-  };
+  }, [supabase]);
 
   useEffect(() => {
     fetchCategories();
-  }, []);
+  }, [fetchCategories]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -60,6 +63,7 @@ export function CategoriesClient({ initialData }: CategoriesPageProps) {
         if (error) throw error;
       }
 
+      notify(editingCategory ? 'Kategori berhasil diperbarui' : 'Kategori berhasil dibuat');
       setShowModal(false);
       setEditingCategory(null);
       setFormData({ name: '', description: '', color: '#3B82F6' });
@@ -80,7 +84,13 @@ export function CategoriesClient({ initialData }: CategoriesPageProps) {
       setError('Tidak dapat menghapus kategori yang masih memiliki dokumen');
       return;
     }
-    if (!confirm(`Hapus kategori "${category.name}"?`)) return;
+    const ok = await askConfirm({
+      title: 'Hapus Kategori',
+      message: `Hapus kategori "${category.name}"? Tindakan ini tidak dapat dibatalkan.`,
+      confirmLabel: 'Hapus',
+      danger: true,
+    });
+    if (!ok) return;
 
     try {
       const { error } = await supabase
@@ -89,11 +99,25 @@ export function CategoriesClient({ initialData }: CategoriesPageProps) {
         .eq('id', category.id);
 
       if (error) throw error;
+      notify('Kategori berhasil dihapus');
       fetchCategories();
     } catch (err) {
       setError('Gagal menghapus kategori');
     }
   };
+
+  useEffect(() => {
+    if (!showModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowModal(false);
+        setEditingCategory(null);
+        setFormData({ name: '', description: '', color: '#3B82F6' });
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [showModal]);
 
   const openCreateModal = () => {
     setEditingCategory(null);
@@ -105,47 +129,54 @@ export function CategoriesClient({ initialData }: CategoriesPageProps) {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Manajemen Kategori</h1>
-          <p className="text-gray-600 mt-1">Kelola kategori dokumen (hanya Administrator)</p>
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">Manajemen Kategori</h1>
+          <p className="mt-1.5 text-sm leading-relaxed text-stone-600">
+            {isAdmin ? 'Kelola kategori dokumen (hanya Administrator)' : 'Daftar kategori dokumen — pengelolaan hanya untuk Administrator'}
+          </p>
         </div>
-        <button onClick={openCreateModal} className="btn-primary">
-          <Plus className="h-4 w-4" /> Tambah Kategori
-        </button>
+        {isAdmin && (
+          <button onClick={openCreateModal} className="btn-primary">
+            <Plus className="h-4 w-4" /> Tambah Kategori
+          </button>
+        )}
       </div>
 
       <div className="card">
         {loading ? (
           <div className="p-8 text-center">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mx-auto"></div>
+            <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-stone-200 border-t-primary-600"></div>
           </div>
         ) : categories.length === 0 ? (
           <div className="p-8 text-center">
             <p className="text-gray-500 mb-4">Belum ada kategori</p>
-            <button onClick={openCreateModal} className="btn-primary">
-              Tambah Kategori Pertama
-            </button>
+            {isAdmin && (
+              <button onClick={openCreateModal} className="btn-primary">
+                Tambah Kategori Pertama
+              </button>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full">
-              <thead className="bg-gray-50 border-b border-gray-200">
+              <thead className="border-b border-stone-200 bg-stone-50/70">
                 <tr>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Warna</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Nama</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Deskripsi</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Jumlah Dokumen</th>
-                  <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Aksi</th>
+                  <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-stone-500">Warna</th>
+                  <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-stone-500">Nama</th>
+                  <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-stone-500">Deskripsi</th>
+                  <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-stone-500">Jumlah Dokumen</th>
+                  {isAdmin && <th className="px-4 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-stone-500">Aksi</th>}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100">
+              <tbody className="divide-y divide-stone-100">
                 {categories.map((category) => (
-                  <tr key={category.id} className="hover:bg-gray-50">
+                  <tr key={category.id} className="hover:bg-stone-50/70">
                     <td className="px-4 py-4">
                       <div className="w-6 h-6 rounded-full border border-gray-300" style={{ backgroundColor: category.color }} />
                     </td>
                     <td className="px-4 py-4 font-medium text-gray-900">{category.name}</td>
                     <td className="px-4 py-4 text-gray-500">{category.description || '—'}</td>
                     <td className="px-4 py-4 text-gray-500">{(category.documents?.[0]?.count ?? 0)}</td>
+                    {isAdmin && (
                     <td className="px-4 py-4 text-right">
                       <div className="flex items-center justify-end gap-2">
                         <button
@@ -165,6 +196,7 @@ export function CategoriesClient({ initialData }: CategoriesPageProps) {
                         </button>
                       </div>
                     </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -177,7 +209,7 @@ export function CategoriesClient({ initialData }: CategoriesPageProps) {
       {showModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md">
-            <div className="p-6 border-b border-gray-200 flex items-center justify-between">
+            <div className="p-6 border-b border-stone-200 flex items-center justify-between">
               <h2 className="text-xl font-semibold text-gray-900">
                 {editingCategory ? 'Edit Kategori' : 'Tambah Kategori Baru'}
               </h2>
@@ -240,7 +272,7 @@ export function CategoriesClient({ initialData }: CategoriesPageProps) {
                   ))}
                 </div>
               </div>
-              <div className="flex justify-end gap-3 pt-4 border-t border-gray-200">
+              <div className="flex justify-end gap-3 pt-4 border-t border-stone-200">
                 <button
                   type="button"
                   onClick={() => { setShowModal(false); setEditingCategory(null); setFormData({ name: '', description: '', color: '#3B82F6' }); }}

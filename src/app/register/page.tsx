@@ -52,26 +52,6 @@ function BrandPanel() {
             </li>
           ))}
         </ul>
-
-        <div className="perspective-1000 relative mt-12 hidden h-44 xl:block" aria-hidden="true">
-          <div className="preserve-3d absolute inset-0 [transform:rotateX(14deg)_rotateY(-18deg)]">
-            <div className="absolute inset-x-10 top-8 h-36 rounded-2xl bg-white/5 ring-1 ring-white/10 [transform:translateZ(-44px)]" />
-            <div className="absolute inset-x-5 top-4 h-36 rounded-2xl bg-white/10 ring-1 ring-white/15 [transform:translateZ(-22px)]" />
-            <div className="absolute inset-x-0 top-0 h-36 rounded-2xl bg-gradient-to-br from-white/15 to-white/5 p-5 ring-1 ring-white/20 backdrop-blur-sm [transform:translateZ(0px)]">
-              <div className="flex items-center gap-3">
-                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-brass-400/20 text-brass-300 ring-1 ring-brass-300/30">
-                  <FileText className="h-[18px] w-[18px]" />
-                </span>
-                <div className="h-2.5 w-28 rounded-full bg-white/30" />
-              </div>
-              <div className="mt-5 space-y-2.5">
-                <div className="h-2 w-3/4 rounded-full bg-white/15" />
-                <div className="h-2 w-1/2 rounded-full bg-white/15" />
-                <div className="h-2 w-2/3 rounded-full bg-brass-300/40" />
-              </div>
-            </div>
-          </div>
-        </div>
       </div>
 
       <p className="relative text-xs tracking-wide text-slate-500">
@@ -111,7 +91,14 @@ export default function RegisterPage() {
 
     const { error } = await signUp(email, password, fullName);
     if (error) {
-      setError(error.message);
+      const msg = error.message.toLowerCase();
+      if (msg.includes('rate limit') || msg.includes('over_email_send_rate_limit') || msg.includes('429')) {
+        setError('Terlalu banyak percobaan pendaftaran. Silakan tunggu beberapa saat lalu coba lagi.');
+      } else if (msg.includes('already registered') || msg.includes('already been registered')) {
+        setError('Email ini sudah terdaftar. Silakan masuk atau gunakan email lain.');
+      } else {
+        setError(error.message);
+      }
       setLoading(false);
     } else {
       router.push('/login?registered=true');
@@ -136,7 +123,7 @@ export default function RegisterPage() {
             <p className="mt-2 text-stone-500">Daftar untuk mulai mengelola dokumen</p>
           </div>
 
-          <div className="card-3d p-6 sm:p-8">
+          <div className="card p-6 sm:p-8">
             {error && (
               <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm" role="alert">
                 {error}

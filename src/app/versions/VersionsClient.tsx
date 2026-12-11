@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { DocumentVersion, Document } from '@/types';
 import { Download, RotateCcw, ArrowLeft, ChevronRight, CheckCircle2, AlertCircle } from 'lucide-react';
-import { formatRelativeTime, formatFileSize, cn } from '@/lib/utils';
+import { useFeedback } from '@/components/ui/Feedback';
+import { formatRelativeTime, formatFileSize, generateStoragePath, cn } from '@/lib/utils';
 import { FileIcon } from '@/components/ui/FileIcon';
 
 interface VersionsPageProps {
@@ -14,6 +15,7 @@ interface VersionsPageProps {
 }
 
 export function VersionsClient({ initialData }: VersionsPageProps) {
+  const { askConfirm } = useFeedback();
   const [documents, setDocuments] = useState<Document[]>(initialData?.documents || []);
   const [loading, setLoading] = useState(false);
   const [selectedDoc, setSelectedDoc] = useState<Document | null>(null);
@@ -38,14 +40,14 @@ export function VersionsClient({ initialData }: VersionsPageProps) {
 
   const supabase = createClient();
 
-  const fetchDocuments = async () => {
+  const fetchDocuments = useCallback(async () => {
     setLoading(true);
     const { data: { user } } = await supabase.auth.getUser();
     const { data: profile } = await supabase
       .from('profiles')
       .select('id')
       .eq('user_id', user?.id)
-      .single();
+      .maybeSingle();
 
     if (profile) {
       const { data } = await supabase
@@ -57,11 +59,11 @@ export function VersionsClient({ initialData }: VersionsPageProps) {
       setDocuments(data || []);
     }
     setLoading(false);
-  };
+  }, [supabase]);
 
   useEffect(() => {
     fetchDocuments();
-  }, []);
+  }, [fetchDocuments]);
 
   const fetchVersions = async (docId: string) => {
     setVersionsLoading(true);
@@ -83,7 +85,12 @@ export function VersionsClient({ initialData }: VersionsPageProps) {
   };
 
   const handleRestore = async (version: DocumentVersion) => {
-    if (!confirm(`Pulihkan ke versi ${version.version_number}? Pemulihan akan dibuat sebagai versi baru.`)) return;
+    const okRestore = await askConfirm({
+      title: 'Pulihkan Versi',
+      message: `Pulihkan ke versi ${version.version_number}? Pemulihan akan dibuat sebagai versi baru, versi saat ini tetap tersimpan di riwayat.`,
+      confirmLabel: 'Pulihkan',
+    });
+    if (!okRestore) return;
 
     let uploadedPath: string | null = null;
 
@@ -93,7 +100,7 @@ export function VersionsClient({ initialData }: VersionsPageProps) {
         .from('profiles')
         .select('id')
         .eq('user_id', user?.id)
-        .single();
+        .maybeSingle();
 
       if (!profile || !selectedDoc) return;
 
@@ -109,9 +116,8 @@ export function VersionsClient({ initialData }: VersionsPageProps) {
         throw downloadError ?? new Error('Gagal mengunduh berkas versi');
       }
 
-      const newPath = /_v\d+\./.test(version.file_path)
-        ? version.file_path.replace(/_v\d+\./, `_v${nextVersion}.`)
-        : version.file_path.replace(/(\.[^/.]+)$/, `_v${nextVersion}$1`);
+      const restoredExt = version.file_path.split('.').pop() || 'bin';
+      const newPath = generateStoragePath(profile.id, null, `versi-${nextVersion}.${restoredExt}`);
       uploadedPath = newPath;
 
       const { error: uploadError } = await supabase.storage
@@ -138,13 +144,23 @@ export function VersionsClient({ initialData }: VersionsPageProps) {
         .from('documents')
         .update({
           file_path: newPath,
+          file_name: `${selectedDoc.title}.${restoredExt}`,
           file_size: version.file_size,
           mime_type: version.mime_type,
+          extension: restoredExt,
           current_version: nextVersion,
         })
         .eq('id', selectedDoc.id);
 
-      if (updateError) throw updateError;
+      if (updateError) {
+        // Hapus baris versi yang baru dibuat agar riwayat konsisten.
+        await supabase
+          .from('document_versions')
+          .delete()
+          .eq('document_id', selectedDoc.id)
+          .eq('version_number', nextVersion);
+        throw updateError;
+      }
 
       await supabase.rpc('log_activity', {
         p_user_id: profile.id,
@@ -187,14 +203,14 @@ export function VersionsClient({ initialData }: VersionsPageProps) {
       <div className="space-y-6">
         {noticeBanner}
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Riwayat Versi Dokumen</h1>
-          <p className="text-gray-600 mt-1">Lihat dan pulihkan versi sebelumnya dari dokumen Anda</p>
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">Riwayat Versi Dokumen</h1>
+          <p className="mt-1.5 text-sm leading-relaxed text-stone-600">Lihat dan pulihkan versi sebelumnya dari dokumen Anda</p>
         </div>
 
         <div className="card">
           {loading ? (
             <div className="p-8 text-center">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mx-auto"></div>
+              <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-stone-200 border-t-primary-600"></div>
             </div>
           ) : documents.length === 0 ? (
             <div className="p-8 text-center text-gray-500">
@@ -208,7 +224,7 @@ export function VersionsClient({ initialData }: VersionsPageProps) {
                   <button
                     key={doc.id}
                     onClick={() => handleSelectDoc(doc)}
-                    className="w-full text-left p-4 hover:bg-gray-50 rounded-lg border border-gray-200 transition-colors flex items-center justify-between"
+                    className="w-full text-left p-4 hover:bg-stone-50/70 rounded-lg border border-gray-200 transition-colors flex items-center justify-between"
                   >
                     <div className="flex items-center gap-3">
                       <FileIcon mimeType={doc.mime_type} />
@@ -233,8 +249,8 @@ export function VersionsClient({ initialData }: VersionsPageProps) {
       {noticeBanner}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Riwayat Versi</h1>
-          <p className="text-gray-600 mt-1">{selectedDoc.title} • Versi saat ini: {selectedDoc.current_version}</p>
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">Riwayat Versi</h1>
+          <p className="mt-1.5 text-sm leading-relaxed text-stone-600">{selectedDoc.title} • Versi saat ini: {selectedDoc.current_version}</p>
         </div>
         <button
           onClick={() => setSelectedDoc(null)}
@@ -247,24 +263,24 @@ export function VersionsClient({ initialData }: VersionsPageProps) {
       <div className="card">
         {versionsLoading ? (
           <div className="p-8 text-center">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mx-auto"></div>
+            <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-stone-200 border-t-primary-600"></div>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full">
-              <thead className="bg-gray-50 border-b border-gray-200">
+              <thead className="border-b border-stone-200 bg-stone-50/70">
                 <tr>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Versi</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Diubah Oleh</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Waktu</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Ukuran</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Ringkasan</th>
-                  <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Aksi</th>
+                  <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-stone-500">Versi</th>
+                  <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-stone-500">Diubah Oleh</th>
+                  <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-stone-500">Waktu</th>
+                  <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-stone-500">Ukuran</th>
+                  <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-stone-500">Ringkasan</th>
+                  <th className="px-4 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-stone-500">Aksi</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100">
+              <tbody className="divide-y divide-stone-100">
                 {versions.map((version, index) => (
-                  <tr key={version.id} className={cn('hover:bg-gray-50', version.version_number === selectedDoc.current_version && 'bg-primary-50')}>
+                  <tr key={version.id} className={cn('hover:bg-stone-50/70', version.version_number === selectedDoc.current_version && 'bg-primary-50')}>
                     <td className="px-4 py-4">
                       <span className={cn('font-medium', version.version_number === selectedDoc.current_version && 'text-primary-600')}>
                         v{version.version_number}

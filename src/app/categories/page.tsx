@@ -2,6 +2,7 @@ import { Metadata } from 'next';
 import { createServerClient } from '@/lib/supabase/server';
 import { CategoriesClient } from './CategoriesClient';
 import { redirect } from 'next/navigation';
+import { MainLayout } from '@/components/layout/MainLayout';
 
 export const dynamic = "force-dynamic";
 
@@ -20,11 +21,9 @@ async function getInitialData() {
     .from('profiles')
     .select('role')
     .eq('user_id', user.id)
-    .single();
+    .maybeSingle();
 
-  if (!profile || profile.role !== 'admin') {
-    redirect('/dashboard');
-  }
+  if (!profile) return null;
 
   const { data: categories } = await supabase
     .from('categories')
@@ -34,7 +33,7 @@ async function getInitialData() {
     `)
     .order('name');
 
-  return { categories: categories || [] };
+  return { categories: categories || [], isAdmin: profile.role === 'admin' };
 }
 
 export default async function CategoriesPage() {
@@ -44,7 +43,11 @@ export default async function CategoriesPage() {
     redirect('/login');
   }
 
-  return <CategoriesClient initialData={data} />;
+  return (
+    <MainLayout pageTitle="Kategori">
+      <CategoriesClient initialData={data} isAdmin={data.isAdmin} />
+    </MainLayout>
+  );
 }
 
 

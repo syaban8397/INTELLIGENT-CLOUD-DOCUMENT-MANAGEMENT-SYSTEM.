@@ -138,12 +138,12 @@ export function ProfileClient() {
   return (
     <div className="max-w-2xl mx-auto space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-gray-900">Pengaturan Profil</h1>
-        <p className="text-gray-600 mt-1">Kelola informasi akun dan keamanan Anda</p>
+        <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">Pengaturan Profil</h1>
+        <p className="mt-1.5 text-sm leading-relaxed text-stone-600">Kelola informasi akun dan keamanan Anda</p>
       </div>
 
       {/* Tabs */}
-      <div className="border-b border-gray-200">
+      <div className="border-b border-stone-200">
         <nav className="flex gap-8" aria-label="Tabs">
           <button
             onClick={() => setActiveTab('profile')}
@@ -227,7 +227,7 @@ export function ProfileClient() {
             <p className="mt-1 text-sm text-gray-500">Email tidak dapat diubah</p>
           </div>
 
-          <div className="pt-4 border-t border-gray-200 flex justify-end">
+          <div className="pt-4 border-t border-stone-200 flex justify-end">
             <button type="submit" className="btn-primary" disabled={loading}>
               {loading ? 'Menyimpan...' : 'Simpan Perubahan'}
             </button>
@@ -278,7 +278,7 @@ export function ProfileClient() {
             />
           </div>
 
-          <div className="pt-4 border-t border-gray-200 flex justify-end">
+          <div className="pt-4 border-t border-stone-200 flex justify-end">
             <button type="submit" className="btn-primary" disabled={passwordLoading}>
               {passwordLoading ? 'Mengubah...' : 'Ubah Kata Sandi'}
             </button>

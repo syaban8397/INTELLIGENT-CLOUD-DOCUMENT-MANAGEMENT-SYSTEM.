@@ -2,6 +2,7 @@ import { Metadata } from 'next';
 import { createServerClient } from '@/lib/supabase/server';
 import { FoldersClient } from './FoldersClient';
 import { redirect } from 'next/navigation';
+import { MainLayout } from '@/components/layout/MainLayout';
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
@@ -19,7 +20,7 @@ async function getInitialData() {
     .from('profiles')
     .select('id')
     .eq('user_id', user.id)
-    .single();
+    .maybeSingle();
 
   if (!profile) return null;
 
@@ -44,7 +45,11 @@ export default async function FoldersPage() {
     redirect('/login');
   }
 
-  return <FoldersClient initialData={data} />;
+  return (
+    <MainLayout pageTitle="Folder">
+      <FoldersClient initialData={data} />
+    </MainLayout>
+  );
 }
 
 

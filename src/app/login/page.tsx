@@ -1,9 +1,9 @@
 'use client';
 
-import { useState, Suspense } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Eye, EyeOff, FileText, ShieldCheck, Sparkles, History } from 'lucide-react';
+import { Eye, EyeOff, FileText, ShieldCheck, Sparkles, History, CheckCircle2 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 
 function BrandPanel() {
@@ -52,26 +52,6 @@ function BrandPanel() {
             </li>
           ))}
         </ul>
-
-        <div className="perspective-1000 relative mt-12 hidden h-44 xl:block" aria-hidden="true">
-          <div className="preserve-3d absolute inset-0 [transform:rotateX(14deg)_rotateY(-18deg)]">
-            <div className="absolute inset-x-10 top-8 h-36 rounded-2xl bg-white/5 ring-1 ring-white/10 [transform:translateZ(-44px)]" />
-            <div className="absolute inset-x-5 top-4 h-36 rounded-2xl bg-white/10 ring-1 ring-white/15 [transform:translateZ(-22px)]" />
-            <div className="absolute inset-x-0 top-0 h-36 rounded-2xl bg-gradient-to-br from-white/15 to-white/5 p-5 ring-1 ring-white/20 backdrop-blur-sm [transform:translateZ(0px)]">
-              <div className="flex items-center gap-3">
-                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-brass-400/20 text-brass-300 ring-1 ring-brass-300/30">
-                  <FileText className="h-[18px] w-[18px]" />
-                </span>
-                <div className="h-2.5 w-28 rounded-full bg-white/30" />
-              </div>
-              <div className="mt-5 space-y-2.5">
-                <div className="h-2 w-3/4 rounded-full bg-white/15" />
-                <div className="h-2 w-1/2 rounded-full bg-white/15" />
-                <div className="h-2 w-2/3 rounded-full bg-brass-300/40" />
-              </div>
-            </div>
-          </div>
-        </div>
       </div>
 
       <p className="relative text-xs tracking-wide text-slate-500">
@@ -83,14 +63,26 @@ function BrandPanel() {
 
 function LoginForm() {
   const router = useRouter();
-  const searchParams = useSearchParams();
   const { signIn, loading: authLoading } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const redirectTo = searchParams.get('redirect') || '/dashboard';
+  const [redirectTo, setRedirectTo] = useState('/dashboard');
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const target = params.get('redirect');
+    // Hanya izinkan path internal agar tidak menjadi open redirect.
+    if (target && target.startsWith('/') && !target.startsWith('//')) {
+      setRedirectTo(target);
+    }
+    if (params.get('registered') === 'true') {
+      setNotice('Akun berhasil dibuat. Silakan masuk dengan email dan kata sandi Anda.');
+    }
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -99,11 +91,22 @@ function LoginForm() {
 
     const { error } = await signIn(email, password);
     if (error) {
-      setError(error.message);
+      const msg = error.message.toLowerCase();
+      if (msg.includes('invalid login credentials') || msg.includes('invalid_credentials')) {
+        setError('Email atau kata sandi salah. Periksa kembali lalu coba lagi.');
+      } else if (msg.includes('email not confirmed')) {
+        setError('Email belum dikonfirmasi. Periksa kotak masuk Anda untuk tautan konfirmasi.');
+      } else if (msg.includes('rate limit') || msg.includes('too many')) {
+        setError('Terlalu banyak percobaan masuk. Silakan tunggu beberapa saat.');
+      } else {
+        setError(error.message);
+      }
       setLoading(false);
     } else {
+      // Cookie sesi sudah ditulis klien Supabase saat signIn selesai;
+      // navigasi tunggal ini cukup — router.refresh() ganda menyebabkan
+      // pengambilan RSC berulang dan kedipan halaman kosong.
       router.push(redirectTo);
-      router.refresh();
     }
   };
 
@@ -124,7 +127,13 @@ function LoginForm() {
             <p className="mt-2 text-stone-500">Masukkan email dan kata sandi Anda</p>
           </div>
 
-          <div className="card-3d p-6 sm:p-8">
+          <div className="card p-6 sm:p-8">
+            {notice && !error && (
+              <div className="mb-4 flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800" role="status">
+                <CheckCircle2 className="mt-0.5 h-4 w-4 flex-shrink-0" />
+                <span>{notice}</span>
+              </div>
+            )}
             {error && (
               <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm" role="alert">
                 {error}
@@ -202,16 +211,5 @@ function LoginForm() {
 }
 
 export default function LoginPage() {
-  return (
-    <Suspense fallback={
-      <div className="min-h-screen flex items-center justify-center px-4">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mx-auto"></div>
-          <p className="mt-2 text-gray-500">Memuat...</p>
-        </div>
-      </div>
-    }>
-      <LoginForm />
-    </Suspense>
-  );
+  return <LoginForm />;
 }

@@ -2,6 +2,7 @@ import { Metadata } from 'next';
 import { createServerClient } from '@/lib/supabase/server';
 import { DashboardClient } from './DashboardClient';
 import { redirect } from 'next/navigation';
+import { MainLayout } from '@/components/layout/MainLayout';
 
 const COLORS = ['#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#6B7280', '#EC4899', '#06B6D4'];
 
@@ -14,7 +15,9 @@ export const metadata: Metadata = {
 
 async function getDashboardData() {
   const supabase = await createServerClient();
-  
+
+  // getUser() memvalidasi identitas ke Supabase Auth server. Nilai user dari
+  // getSession()/cookie tidak dipakai untuk keputusan akses di server.
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return null;
 
@@ -23,7 +26,7 @@ async function getDashboardData() {
     .from('profiles')
     .select('*')
     .eq('user_id', user.id)
-    .single();
+    .maybeSingle();
 
   if (!profile) return null;
 
@@ -38,6 +41,7 @@ async function getDashboardData() {
     { data: recentActivity },
     { data: categoryStats },
     activityTimelineResult,
+    { data: ownStorageSizes },
   ] = await Promise.all([
     supabase.from('documents').select('*', { count: 'exact', head: true }).eq('is_deleted', false),
     supabase.from('categories').select('*', { count: 'exact', head: true }),
@@ -65,6 +69,12 @@ async function getDashboardData() {
         return { data: null };
       }
     })(),
+    // Ukuran storage milik sendiri dimuat paralel; admin menimpanya di bawah.
+    supabase
+      .from('documents')
+      .select('file_size')
+      .eq('owner_id', profile.id)
+      .eq('is_deleted', false),
   ]);
 
   const activityTimeline = activityTimelineResult.data || [];
@@ -81,12 +91,7 @@ async function getDashboardData() {
     totalUsers = usersCount || 0;
     totalStorage = storageData?.reduce((sum, d) => sum + (d.file_size || 0), 0) || 0;
   } else {
-    const { data: userStorage } = await supabase
-      .from('documents')
-      .select('file_size')
-      .eq('owner_id', profile.id)
-      .eq('is_deleted', false);
-    totalStorage = userStorage?.reduce((sum, d) => sum + (d.file_size || 0), 0) || 0;
+    totalStorage = ownStorageSizes?.reduce((sum, d) => sum + (d.file_size || 0), 0) || 0;
   }
 
   return {
@@ -121,7 +126,11 @@ export default async function DashboardPage() {
     redirect('/login');
   }
 
-  return <DashboardClient initialData={data} />;
+  return (
+    <MainLayout pageTitle="Dashboard">
+      <DashboardClient initialData={data} />
+    </MainLayout>
+  );
 }
 
 

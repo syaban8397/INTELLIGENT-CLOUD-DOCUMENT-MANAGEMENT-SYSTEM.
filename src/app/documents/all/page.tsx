@@ -3,6 +3,7 @@ import { Metadata } from 'next';
 import { createServerClient } from '@/lib/supabase/server';
 import { DocumentsClient } from '../DocumentsClient';
 import { redirect } from 'next/navigation';
+import { MainLayout } from '@/components/layout/MainLayout';
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +22,7 @@ async function getInitialData() {
     .from('profiles')
     .select('id')
     .eq('user_id', user.id)
-    .single();
+    .maybeSingle();
 
   if (!profile) return null;
 
@@ -73,8 +74,10 @@ export default async function AllDocumentsPage() {
   }
 
   return (
-    <Suspense fallback={<div className="p-8 text-center text-gray-500">Memuat...</div>}>
-      <DocumentsClient initialData={data} scope="all" />
-    </Suspense>
+    <MainLayout pageTitle="Semua Dokumen">
+      <Suspense fallback={<div className="p-8 text-center text-gray-500">Memuat...</div>}>
+        <DocumentsClient initialData={data} scope="all" />
+      </Suspense>
+    </MainLayout>
   );
 }

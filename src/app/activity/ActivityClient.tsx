@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { ActivityLog } from '@/types';
 import { FileText, Folder, Tags, User, Link2, History, Package, type LucideIcon } from 'lucide-react';
@@ -31,7 +31,7 @@ export function ActivityClient({ initialData }: ActivityPageProps) {
 
   const supabase = createClient();
 
-  const fetchLogs = async () => {
+  const fetchLogs = useCallback(async () => {
     setLoading(true);
     setError('');
 
@@ -66,11 +66,11 @@ export function ActivityClient({ initialData }: ActivityPageProps) {
       setTotal(count || 0);
     }
     setLoading(false);
-  };
+  }, [filters, page, pageSize, supabase]);
 
   useEffect(() => {
     fetchLogs();
-  }, [page, filters]);
+  }, [fetchLogs]);
 
   const totalPages = Math.ceil(total / pageSize);
 
@@ -108,8 +108,8 @@ export function ActivityClient({ initialData }: ActivityPageProps) {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-gray-900">Log Aktivitas</h1>
-        <p className="text-gray-600 mt-1">Riwayat aktivitas sistem dan pengguna</p>
+        <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">Log Aktivitas</h1>
+        <p className="mt-1.5 text-sm leading-relaxed text-stone-600">Riwayat aktivitas sistem dan pengguna</p>
       </div>
 
       {/* Filters */}
@@ -180,9 +180,9 @@ export function ActivityClient({ initialData }: ActivityPageProps) {
 
       {/* Logs Table */}
       <div className="card overflow-hidden">
-        {loading ? (
+          {loading && logs.length === 0 ? (
           <div className="p-8 text-center">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mx-auto"></div>
+            <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-stone-200 border-t-primary-600"></div>
           </div>
         ) : logs.length === 0 ? (
           <div className="p-8 text-center text-gray-500">
@@ -192,23 +192,23 @@ export function ActivityClient({ initialData }: ActivityPageProps) {
           <>
             <div className="overflow-x-auto">
               <table className="w-full">
-                <thead className="bg-gray-50 border-b border-gray-200">
+                <thead className="border-b border-stone-200 bg-stone-50/70">
                   <tr>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Waktu</th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Pengguna</th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Aksi</th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Entitas</th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Detail</th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">IP / User Agent</th>
+                    <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-stone-500">Waktu</th>
+                    <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-stone-500">Pengguna</th>
+                    <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-stone-500">Aksi</th>
+                    <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-stone-500">Entitas</th>
+                    <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-stone-500">Detail</th>
+                    <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-stone-500">IP / User Agent</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100">
+                <tbody className="divide-y divide-stone-100">
                   {logs.map((log) => (
-                    <tr key={log.id} className="hover:bg-gray-50">
+                    <tr key={log.id} className="hover:bg-stone-50/70">
                       <td className="px-4 py-4 text-sm text-gray-500 whitespace-nowrap" suppressHydrationWarning>{formatRelativeTime(log.created_at)}</td>
                       <td className="px-4 py-4">
                         <div className="flex items-center gap-2">
-                          <div className="w-6 h-6 rounded-full bg-gray-100 flex items-center justify-center text-xs font-medium text-gray-600">
+                          <div className="w-6 h-6 rounded-full bg-stone-100 flex items-center justify-center text-xs font-medium text-gray-600">
                             {log.profiles?.full_name?.charAt(0).toUpperCase() || 'U'}
                           </div>
                           <span className="font-medium text-gray-900">{log.profiles?.full_name || 'System'}</span>
@@ -241,7 +241,7 @@ export function ActivityClient({ initialData }: ActivityPageProps) {
 
             {/* Pagination */}
             {totalPages > 1 && (
-              <div className="px-4 py-3 border-t border-gray-200 flex items-center justify-between">
+              <div className="px-4 py-3 border-t border-stone-200 flex items-center justify-between">
                 <p className="text-sm text-gray-500">
                   Menampilkan {(page - 1) * pageSize + 1} - {Math.min(page * pageSize, total)} dari {total}
                 </p>
